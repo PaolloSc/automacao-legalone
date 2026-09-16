@@ -131,6 +131,63 @@ pela API real. Ver `CONTEXT.md` para o vocabulário PT↔EN.
   dia implementarmos cadastro de Recurso/Incidente via API (hoje só
   cadastro inicial de Lawsuit está implementado).
 
+## Tarefas (Tasks) vinculadas a um processo
+
+`TaskModel` (recurso `/tasks`, não aninhado sob `/lawsuits`) **não tem
+nenhum campo** que referencie o Lawsuit diretamente. O vínculo é feito
+depois, via sub-recurso próprio:
+
+```
+POST /tasks                              -> cria a tarefa, devolve {"id": N}
+POST /tasks/{id}/relationships           -> {"linkId": <lawsuitId>, "linkType": "Litigation"}
+```
+
+(`AppointmentsTasksRelationshipsModel`; `linkType` também aceita
+`Contact`, `Negociation`, `Service`, `CustomerContract`.) Confirmado ao
+vivo: cria + vincula + `GET /tasks/{id}/relationships` mostrando o
+vínculo persistido.
+
+Campos obrigatórios de `TaskModel` no POST: `startDateTime`,
+`endDateTime`, `typeId` (`GET /updateappointmenttasktypes`, ex.: 2 =
+"Prazo", 4 = "Diversos"), `status.id` (`GET /appointmentstasksstatus`,
+0 = "Pendente"), e um `participants[]` com pelo menos um item contendo
+`isResponsible`/`isExecuter`/`isRequester` (`AppointmentTaskParticipantModel`
+— essas três flags ficam DENTRO do participante, não no nível da
+tarefa, apesar da mensagem de erro da API listá-las como se fossem
+campos do `taskModel` diretamente).
+
+## Recurso (Appeal) vinculado ao processo de origem — API aceita, doc está errada
+
+`AppealModel.relatedLitigationId` tem na descrição do schema oficial
+"It only available for GET method" — **isso é falso, confirmado ao
+vivo**: `POST /appeals` com `relatedLitigationType: "Lawsuit"` +
+`relatedLitigationId: <lawsuitId>` cria o Recurso já vinculado ao
+processo de origem (201, testado e confirmado). Outras armadilhas do
+mesmo POST:
+- O tipo do recurso é o campo `type` (enum `Judicial`/`Administrative`/
+  `Arbitral`, igual `LawsuitModel`) — a mensagem de erro de validação
+  chega a citar um campo interno `tipoJudAdmArbId` como se fosse
+  obrigatório, mas ele **não existe** no schema (é vazamento de nome
+  interno do backend na mensagem de erro).
+- `AppealModel` **não tem** `originOfficeId` (só `responsibleOfficeId`)
+  — diferente de `LawsuitModel`, que tem os dois.
+- Fora isso, `Appeal` exige os mesmos participantes obrigatórios que
+  `Lawsuit` (`Customer` + `PersonInCharge`, cada um com `positionId`).
+
+Isso significa que **Recurso via API é tecnicamente viável** (diferente
+do que a sessão concluiu antes de testar) — não implementado no código
+ainda, é decisão em aberto se vale o esforço.
+
+## Decisão — não é um evento separado, é atualização de campos do processo
+
+Não existe `POST /decisions` nem recurso equivalente. Uma "decisão" no
+LegalOne, pelo que o schema mostra, é só um `PATCH` nos campos já
+existentes do `Lawsuit` (`result`, `resultType`, `resultReason`,
+`resultDate`, `decisionDate`, `probabilityType`, `probability`, `risk`)
+— todos já implementados nesta sessão (ver seção acima). Não precisa de
+uma função nova dedicada a "decisão", só chamar o mesmo `PATCH` que já
+existe com os campos preenchidos depois que a decisão sai.
+
 ## Histórico de divergências achadas ao vivo (16/09/2026)
 
 Tudo isto foi assumido a partir da planilha Excel e comprovado errado
