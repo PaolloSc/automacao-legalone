@@ -93,3 +93,23 @@ def test_resolve_contact_by_name_returns_none_when_not_found():
     client = FakeClient({"Contacts": []})
     r = FieldResolver(client)
     assert r.resolve_contact_by_name("Ninguem") is None
+
+
+def test_resolve_contact_id_filters_by_identification_number_masked():
+    """Contacts nao tem campo 'documentNumber' (confirmado ao vivo: a API
+    responde "Could not find a property named 'documentNumber'"), e o campo
+    certo (identificationNumber) guarda o valor COM pontuacao, nao em
+    digitos puros — o filtro precisa mascarar CPF/CNPJ antes de comparar."""
+    client = FakeClient({
+        "Contacts": [{"id": 3, "identificationNumber": "00.910.509/0001-71"}]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_contact_id("00910509000171") == 3
+    assert client.params_calls[0]["$filter"] == "identificationNumber eq '00.910.509/0001-71'"
+
+
+def test_resolve_contact_id_masks_cpf():
+    client = FakeClient({"Contacts": []})
+    r = FieldResolver(client)
+    r.resolve_contact_id("11122233344")
+    assert client.params_calls[0]["$filter"] == "identificationNumber eq '111.222.333-44'"

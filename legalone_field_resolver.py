@@ -38,6 +38,17 @@ def _only_digits(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())
 
 
+def _mascarar_documento(digits: str) -> str:
+    """CPF (11 digitos) ou CNPJ (14) formatado — Contacts guarda
+    `identificationNumber` assim, nao em digitos puros (confirmado ao vivo:
+    filtro por digitos retorna vazio, so o valor com pontuacao bate)."""
+    if len(digits) == 11:
+        return f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}"
+    if len(digits) == 14:
+        return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
+    return digits
+
+
 class FieldResolver:
     def __init__(self, client, static_map: Optional[dict] = None):
         self.client = client
@@ -94,13 +105,15 @@ class FieldResolver:
         if digits in self._lookup_cache:
             return self._lookup_cache[digits]
 
-        params = {"$filter": f"documentNumber eq '{digits}'"}
+        mascarado = _mascarar_documento(digits)
+        params = {"$filter": f"identificationNumber eq '{mascarado}'"}
         data = self.client.get_json("Contacts", params=params)
         rows = data.get("value", data) if isinstance(data, dict) else data
         contact_id = None
         if isinstance(rows, list):
             for row in rows:
                 candidates = (
+                    row.get("identificationNumber"),
                     row.get("documentNumber"),
                     row.get("document"),
                     row.get("cpf"),
