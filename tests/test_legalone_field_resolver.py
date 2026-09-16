@@ -95,6 +95,16 @@ def test_resolve_contact_by_name_returns_none_when_not_found():
     assert r.resolve_contact_by_name("Ninguem") is None
 
 
+def test_resolve_tribunal_and_comarca_use_correct_paths():
+    client = FakeClient({
+        "LitigationCourts": [{"id": 299, "name": "Tribunal de Justiça de São Paulo"}],
+        "LitigationJurisdictions": [{"id": 4491, "name": "São Paulo"}],
+    })
+    r = FieldResolver(client)
+    assert r.resolve_tribunal("Tribunal de Justiça de São Paulo") == 299
+    assert r.resolve_comarca("São Paulo") == 4491
+
+
 def test_resolve_claim_type_matches_catalog_by_name():
     client = FakeClient({
         "litigationclaimtypename": [

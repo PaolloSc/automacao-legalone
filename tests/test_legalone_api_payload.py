@@ -40,6 +40,12 @@ class FakeResolver:
     def resolve_claim_probability(self, name):
         return {"Provavel": 2, "Remota": 1}.get(name)
 
+    def resolve_tribunal(self, name):
+        return {"TRT da 8ª Região": 299}.get(name)
+
+    def resolve_comarca(self, name):
+        return {"Abaetetuba": 4491}.get(name)
+
 
 def test_parse_valor_brl():
     assert parse_valor_brl("R$ 1.234,56") == 1234.56
@@ -177,6 +183,32 @@ def test_build_participants_other_party_gets_opposite_position():
     parts = build_participants(dados, FakeResolver())
     otherparty = next(p for p in parts if p["type"] == "OtherParty")
     assert otherparty["positionId"] == 1
+
+
+def test_build_lawsuit_payload_contingency_and_probability_type():
+    """contingency/probabilityType sao enums diretos do processo (nao do
+    pedido) — 'Passiva'/'Perda' do Forms viram 'Passive'/'Loss'."""
+    dados = {"cnj": "0001", "contingencia": "Passiva", "probabilidade": "Perda"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["contingency"] == "Passive"
+    assert payload["probabilityType"] == "Loss"
+
+
+def test_build_lawsuit_payload_contingency_ativa_exito():
+    dados = {"cnj": "0001", "contingencia": "Ativa", "probabilidade": "Êxito"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["contingency"] == "Active"
+    assert payload["probabilityType"] == "Success"
+
+
+def test_build_lawsuit_payload_court():
+    """jurisdictionId (comarca) fica de fora por enquanto: a API exige
+    stateId + justiceId junto com ele (confirmado ao vivo) e não há dado
+    do Forms pra resolver os dois com confiança ainda."""
+    dados = {"cnj": "0001", "tribunal": "TRT da 8ª Região", "comarca": "Abaetetuba"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["courtId"] == 299
+    assert "jurisdictionId" not in payload
 
 
 def test_build_lawsuit_payload_full():

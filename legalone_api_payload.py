@@ -255,6 +255,26 @@ def build_lawsuit_payload(
         payload["MonetaryAmountType"] = "Determined"
         payload["monetaryAmount"] = {"value": amount}
 
+    contingencia = _normalize(dados.get("contingencia") or "")
+    if contingencia:
+        payload["contingency"] = "Passive" if contingencia == "passiva" else "Active"
+
+    probabilidade = _normalize(dados.get("probabilidade") or "")
+    if probabilidade:
+        payload["probabilityType"] = "Loss" if probabilidade == "perda" else "Success"
+
+    if dados.get("tribunal") and hasattr(resolver, "resolve_tribunal"):
+        court_id = resolver.resolve_tribunal(dados["tribunal"])
+        if court_id:
+            payload["courtId"] = court_id
+
+    # jurisdictionId (comarca) exige stateId + justiceId juntos (confirmado
+    # ao vivo: "O campo 'stateId' e obrigatorio quando o campo
+    # 'jurisdictionId' possui valor", idem justiceId) — nao ha dado do
+    # Forms pra resolver esses dois de forma confiavel ainda, entao fica de
+    # fora por enquanto pra nao mandar jurisdictionId sozinho e quebrar o
+    # cadastro. Ver docs/legalone_api_schema.md.
+
     participants = build_participants(dados, resolver)
     if participants:
         payload["participants"] = participants

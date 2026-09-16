@@ -90,6 +90,29 @@ em 16/09/2026, antes do fix de pedidos) usava `Claim.description` (maiúsculo,
 texto livre) e `probabilityType` solto no nível do claim — ambos rejeitados
 pela API real. Ver `CONTEXT.md` para o vocabulário PT↔EN.
 
+## Campos de previsão/resultado e localização (Lawsuit)
+
+- `contingency` (`Active`/`Passive`/`WithoutContingency`) e `probabilityType`
+  (`Success`/`Loss`) são campos **diretos do processo** (não do pedido —
+  isso é `LitigationClaimModel.contingency`/`claimRatings[].ProbabilityType`,
+  conceito duplicado mas independente). Confirmado ao vivo via PATCH (204).
+- `courtId` → `GET /litigationcourts`. Confirmado ao vivo.
+- `jurisdictionId` (comarca) exige **`stateId` e `justiceId` juntos** —
+  confirmado ao vivo: `"O campo 'stateId' é obrigatório quando o campo
+  'jurisdictionId' possui valor"` (idem `justiceId`). Não implementado
+  ainda: não há dado do Forms que resolva os três com confiança.
+- `probability`/`risk` no nível do **processo** (não do pedido) são
+  `SimplifiedEntityModel` mas **não têm endpoint REST próprio** — não
+  existe `/litigationprobability` nem `/litigationrisk` no OpenAPI oficial.
+  Provavelmente só editável pela UI, ou preenchido automaticamente a
+  partir dos `claims`. Não implementado.
+- `result`/`resultType`/`resultReason`: mesma situação — nenhum endpoint
+  de catálogo encontrado no OpenAPI. Não implementado.
+- **Vínculo entre processos**: não existe campo nenhum no `LawsuitModel`
+  pra isso (nem array de IDs, nem sub-resource) — confirma o que a
+  planilha Excel também dizia (`Links: N` = não disponível). Só existe no
+  fluxo de UI (`_preencher_vinculo_embargos_terceiro` no bot de navegador).
+
 ## Histórico de divergências achadas ao vivo (16/09/2026)
 
 Tudo isto foi assumido a partir da planilha Excel e comprovado errado

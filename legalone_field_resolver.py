@@ -21,6 +21,8 @@ _PATHS = {
     "area": "Areas",
     "status": "LitigationStatus",
     "fase": "LitigationPhases",
+    "tribunal": "LitigationCourts",
+    "comarca": "LitigationJurisdictions",
 }
 
 
@@ -97,6 +99,12 @@ class FieldResolver:
 
     def resolve_fase(self, name: Any) -> Optional[int]:
         return self._resolve_table("fase", name)
+
+    def resolve_tribunal(self, name: Any) -> Optional[int]:
+        return self._resolve_table("tribunal", name)
+
+    def resolve_comarca(self, name: Any) -> Optional[int]:
+        return self._resolve_table("comarca", name)
 
     def resolve_contact_id(self, document: Any) -> Optional[int]:
         digits = _only_digits(document)
