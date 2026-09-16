@@ -366,3 +366,40 @@ def build_task_payload(
             }]
 
     return payload
+
+
+def build_appeal_payload(
+    dados: dict,
+    resolver,
+    related_lawsuit_id: int,
+    pedidos: Optional[list[dict]] = None,
+    default_status_id: Optional[int] = None,
+    default_office_id: Optional[int] = None,
+    default_rating_id: Optional[int] = None,
+) -> dict:
+    """Recurso (AppealModel) — reusa quase todo o payload do Lawsuit
+    (mesmos participantes/pedidos/campos de previsao), mas:
+    - nao tem `originOfficeId` (confirmado ao vivo: a API rejeita essa
+      propriedade em Appeal, ao contrario de Lawsuit);
+    - precisa do vinculo ao processo de origem via
+      `relatedLitigationType`/`relatedLitigationId` — confirmado ao vivo
+      que E editavel via POST, apesar da doc oficial dizer "only
+      available for GET method" (achado incorreto na spec).
+    """
+    payload = build_lawsuit_payload(
+        dados,
+        resolver,
+        pedidos=pedidos,
+        default_status_id=default_status_id,
+        default_office_id=default_office_id,
+        default_rating_id=default_rating_id,
+    )
+    # AppealModel nao tem originOfficeId, natureId nem phaseId (confirmado
+    # ao vivo — a "area do direito"/fase pertencem ao Lawsuit de origem,
+    # nao ao Recurso).
+    payload.pop("originOfficeId", None)
+    payload.pop("natureId", None)
+    payload.pop("phaseId", None)
+    payload["relatedLitigationType"] = "Lawsuit"
+    payload["relatedLitigationId"] = related_lawsuit_id
+    return payload

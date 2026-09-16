@@ -108,3 +108,38 @@ def test_criar_tarefa_falha_no_vinculo_reporta_erro():
     assert res["sucesso"] is False
     assert res["id"] == 555
     assert "400" in str(res["erro"])
+
+
+@responses.activate
+def test_cadastrar_recurso_sucesso_retorna_id():
+    _add_token()
+    responses.add(responses.POST, f"{BASE}/Appeals", json={"id": 4243}, status=201)
+    cad = _make()
+    dados = {
+        "cnj": "0010307-23.2026.5.03.0089",
+        "natureza": "Trabalhista",
+    }
+    res = cad.cadastrar_recurso(dados, related_lawsuit_id=408)
+    assert res["sucesso"] is True
+    assert res["id"] == 4243
+
+
+@responses.activate
+def test_cadastrar_recurso_falha_http_retorna_erro():
+    _add_token()
+    responses.add(
+        responses.POST,
+        f"{BASE}/Appeals",
+        json={"message": "validation error"},
+        status=400,
+    )
+    cad = _make()
+    res = cad.cadastrar_recurso({"cnj": "123"}, related_lawsuit_id=408)
+    assert res["sucesso"] is False
+
+
+def test_cadastrar_recurso_sem_cnj_falha_cedo():
+    cad = _make()
+    res = cad.cadastrar_recurso({}, related_lawsuit_id=408)
+    assert res["sucesso"] is False
+    assert "cnj" in str(res["erro"]).lower()

@@ -1,4 +1,5 @@
 from legalone_api_payload import (
+    build_appeal_payload,
     build_task_payload,
     build_claims,
     build_lawsuit_payload,
@@ -311,3 +312,26 @@ def test_build_task_payload_resolves_participant_by_name():
         "isExecuter": True,
         "isRequester": True,
     }]
+
+
+def test_build_appeal_payload_links_to_related_lawsuit():
+    """Appeal reusa quase todo o payload do Lawsuit, mas NAO tem
+    originOfficeId (confirmado ao vivo: 'The property originOfficeId
+    does not exist on type LegalOne.AppealModel') e precisa do vinculo
+    ao processo de origem via relatedLitigationType/relatedLitigationId."""
+    dados = {
+        "cnj": "0010307-23.2026.5.03.0089",
+        "natureza": "Trabalhista",
+        "cliente": "ACME LTDA",
+        "cnpj_cliente": "12.345.678/0001-99",
+        "posicao": "Reclamado",
+    }
+    payload = build_appeal_payload(
+        dados, FakeResolver(), related_lawsuit_id=408, default_status_id=1, default_office_id=1,
+    )
+    assert payload["relatedLitigationType"] == "Lawsuit"
+    assert payload["relatedLitigationId"] == 408
+    assert payload["responsibleOfficeId"] == 1
+    assert "originOfficeId" not in payload
+    assert "natureId" not in payload
+    assert "phaseId" not in payload

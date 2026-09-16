@@ -5,7 +5,7 @@ import logging
 from typing import Optional
 
 from legalone_api_client import LegalOneApiClient
-from legalone_api_payload import build_lawsuit_payload, build_task_payload
+from legalone_api_payload import build_appeal_payload, build_lawsuit_payload, build_task_payload
 from legalone_field_resolver import FieldResolver
 
 logger = logging.getLogger("LEGALONE_API")
@@ -28,6 +28,7 @@ STATIC_MAP: dict = {
 }
 
 LAWSUITS_PATH = "Lawsuits"
+APPEALS_PATH = "Appeals"
 
 
 class LegalOneApiCadastro:
@@ -79,6 +80,42 @@ class LegalOneApiCadastro:
 
         erro = f"HTTP {status}: {str(body)[:300]}"
         logger.error("[API] Falha no cadastro CNJ=%s - %s", cnj, erro)
+        return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
+
+    def cadastrar_recurso(self, dados: dict, related_lawsuit_id: int) -> dict:
+        """Recurso (Appeal) vinculado ao processo de origem via
+        relatedLitigationType/relatedLitigationId — confirmado ao vivo que
+        e' editavel via POST (a doc oficial diz "only GET", errado)."""
+        dados = dados or {}
+        cnj = dados.get("cnj")
+        if not cnj:
+            return {"sucesso": False, "erro": "CNJ ausente nos dados", "id": None}
+
+        if not self.client.configured:
+            return {
+                "sucesso": False,
+                "erro": "API nao configurada (client_id/secret ausentes)",
+                "id": None,
+            }
+
+        logger.info("[API] Cadastrando recurso CNJ=%s vinculado ao processo %s", cnj, related_lawsuit_id)
+        payload = build_appeal_payload(
+            dados,
+            self.resolver,
+            related_lawsuit_id=related_lawsuit_id,
+            pedidos=self._extrair_pedidos(dados),
+            default_status_id=self.default_status_id,
+            default_office_id=self.default_office_id,
+        )
+
+        status, body = self.client.post_json(APPEALS_PATH, payload)
+        if 200 <= status < 300:
+            new_id = body.get("id") if isinstance(body, dict) else None
+            logger.info("[API] Recurso cadastrado id=%s", new_id)
+            return {"sucesso": True, "erro": None, "id": new_id, "payload": payload}
+
+        erro = f"HTTP {status}: {str(body)[:300]}"
+        logger.error("[API] Falha no cadastro de recurso CNJ=%s - %s", cnj, erro)
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
 
     def criar_tarefa(self, lawsuit_id: int, tarefa: dict) -> dict:
