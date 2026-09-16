@@ -213,7 +213,6 @@ def build_lawsuit_payload(
     resolver,
     pedidos: Optional[list[dict]] = None,
     default_status_id: Optional[int] = None,
-    default_area_id: Optional[int] = None,
     default_office_id: Optional[int] = None,
     default_rating_id: Optional[int] = None,
 ) -> dict:
@@ -235,12 +234,6 @@ def build_lawsuit_payload(
     if default_office_id:
         payload["responsibleOfficeId"] = default_office_id
         payload["originOfficeId"] = default_office_id
-
-    area_name = dados.get("responsavel") or dados.get("advogado_responsavel") or ""
-    area_id = resolver.resolve_area(area_name) or default_area_id
-    if area_id:
-        payload["responsibleAreaId"] = area_id
-        payload["originAreaId"] = area_id
 
     outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
     tipo_acao_nome = dados.get("tipo_acao") or outros.get("Tipo de ação") or outros.get("Tipo de acao") or ""

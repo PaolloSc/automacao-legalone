@@ -984,7 +984,6 @@ class AutomacaoLegalOne:
 
                 cad_api = LegalOneApiCadastro(
                     default_status_id=_id_opcional(_api_cfg.get("default_status_id")),
-                    default_area_id=_id_opcional(_api_cfg.get("default_area_id")),
                     default_office_id=_id_opcional(_api_cfg.get("default_office_id")),
                 )
                 resultado_api = cad_api.cadastrar_processo(dados_processo)

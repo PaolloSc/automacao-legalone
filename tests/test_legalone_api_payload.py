@@ -279,8 +279,8 @@ def test_build_lawsuit_payload_full():
     assert payload["identifierNumber"] == "0010307-23.2026.5.03.0089"
     assert payload["type"] == "Judicial"
     assert payload["natureId"] == 10
-    assert payload["responsibleAreaId"] == 3
-    assert payload["originAreaId"] == 3
+    assert "responsibleAreaId" not in payload
+    assert "originAreaId" not in payload
     assert payload["actionTypeId"] == 7
     assert payload["statusId"] == 1
     assert payload["monetaryAmount"]["value"] == 50000.0

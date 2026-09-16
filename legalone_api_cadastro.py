@@ -35,14 +35,12 @@ class LegalOneApiCadastro:
         self,
         client: Optional[LegalOneApiClient] = None,
         default_status_id: Optional[int] = None,
-        default_area_id: Optional[int] = None,
         default_office_id: Optional[int] = None,
         static_map: Optional[dict] = None,
     ):
         self.client = client or LegalOneApiClient.from_env()
         self.resolver = FieldResolver(self.client, static_map or STATIC_MAP)
         self.default_status_id = default_status_id
-        self.default_area_id = default_area_id
         self.default_office_id = default_office_id
 
     def _extrair_pedidos(self, dados: dict) -> list[dict]:
@@ -70,7 +68,6 @@ class LegalOneApiCadastro:
             self.resolver,
             pedidos=self._extrair_pedidos(dados),
             default_status_id=self.default_status_id,
-            default_area_id=self.default_area_id,
             default_office_id=self.default_office_id,
         )
 
