@@ -162,3 +162,41 @@ class FieldResolver:
         if contact_id is None:
             logger.warning("[RESOLVE] contato nao encontrado por nome: %s", nome_limpo)
         return contact_id
+
+    def resolve_claim_type(self, name: Any, nature_id: Any = None) -> Optional[int]:
+        """Pedido nao e texto livre: vem de /litigationclaimtypename, um
+        catalogo restrito por natureza (confirmado ao vivo: pedido fora do
+        catalogo da natureza vira erro de validacao). A resposta padrao da
+        API nao devolve o vinculo de natureza por item (`linksNature` nao
+        veio no GET testado ao vivo) — por enquanto so casa por nome; a
+        restricao por natureza ainda nao esta filtrada aqui."""
+        key = _normalize(name)
+        if not key:
+            return None
+        if "litigationclaimtypename" not in self._cache:
+            data = self.client.get_json("litigationclaimtypename")
+            rows = data.get("value", data) if isinstance(data, dict) else data
+            self._cache["litigationclaimtypename"] = rows if isinstance(rows, list) else []
+        for row in self._cache["litigationclaimtypename"]:
+            if _normalize(row.get("description")) == key:
+                return row.get("id")
+        logger.warning("[RESOLVE] pedido nao encontrado no catalogo: %s", name)
+        return None
+
+    def resolve_claim_probability(self, name: Any) -> Optional[int]:
+        """Grau (possivel/provavel/remota) via /litigationclaimratingprobability.
+
+        A tabela guarda duas faixas paralelas por `probabilityType` (0/1,
+        significado nao confirmado ao vivo) — por enquanto casa so por
+        nome, pega a primeira ocorrencia."""
+        key = _normalize(name)
+        if not key:
+            return None
+        if "litigationclaimratingprobability" not in self._cache:
+            data = self.client.get_json("litigationclaimratingprobability")
+            rows = data.get("value", data) if isinstance(data, dict) else data
+            self._cache["litigationclaimratingprobability"] = rows if isinstance(rows, list) else []
+        for row in self._cache["litigationclaimratingprobability"]:
+            if _normalize(row.get("description")) == key:
+                return row.get("id")
+        return None

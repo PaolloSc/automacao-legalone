@@ -80,20 +80,51 @@ def _posicao_cliente(dados: dict) -> str:
     return "Reclamado"
 
 
-def build_claims(pedidos: list[dict]) -> list[dict]:
+def build_claims(
+    pedidos: list[dict],
+    resolver,
+    nature_id: Optional[int] = None,
+    default_rating_id: Optional[int] = None,
+) -> list[dict]:
+    """Monta claims (LitigationClaimModel). 'pedido' nao e texto livre — a
+    API so aceita claim.id de um catalogo restrito por natureza
+    (GET /litigationclaimtypename), confirmado ao vivo: pedido sem match no
+    catalogo da natureza vira "Nome de pedido selecionado nao pode ser
+    utilizado com a natureza selecionada." Sem match, o pedido e' omitido
+    (nao quebra o resto do cadastro) e logado pelo resolver.
+
+    'Rating' (claimRatings[].Rating) e obrigatorio na API mas o Forms nao
+    da nenhum dado equivalente — so da pra vir de default_rating_id
+    (config manual), nao tem como inferir dos dados do pedido.
+    """
     claims = []
     for pedido in pedidos or []:
+        if not hasattr(resolver, "resolve_claim_type"):
+            break
+        claim_type_id = resolver.resolve_claim_type(pedido.get("pedido", ""), nature_id)
+        if not claim_type_id:
+            continue
+
         tipo = _normalize(pedido.get("tipo") or "Exito")
         is_loss = tipo == "perda"
-        claim = {
-            "Claim": {"description": pedido.get("pedido", "")},
-            "probabilityType": "Loss" if is_loss else "Success",
-            "contingency": "Passive" if is_loss else "Active",
-            "probability": {"description": pedido.get("grau", "Possivel")},
-        }
+        rating: dict = {"ProbabilityType": "Loss" if is_loss else "Success"}
+        if default_rating_id:
+            rating["Rating"] = {"id": default_rating_id}
+        if hasattr(resolver, "resolve_claim_probability"):
+            prob_id = resolver.resolve_claim_probability(pedido.get("grau", ""))
+            if prob_id:
+                rating["Probability"] = {"id": prob_id}
         amount = parse_valor_brl(pedido.get("valor"))
         if amount is not None:
-            claim["claimAmount"] = {"value": amount}
+            rating["ClaimAmount"] = {"Value": amount}
+
+        claim = {
+            "claim": {"id": claim_type_id},
+            "contingency": "Passive" if is_loss else "Active",
+            "claimRatings": [rating],
+        }
+        if nature_id:
+            claim["natureId"] = nature_id
         claims.append(claim)
     return claims
 
@@ -171,6 +202,7 @@ def build_lawsuit_payload(
     default_status_id: Optional[int] = None,
     default_area_id: Optional[int] = None,
     default_office_id: Optional[int] = None,
+    default_rating_id: Optional[int] = None,
 ) -> dict:
     payload: dict = {
         "identifierNumber": dados.get("cnj", ""),
@@ -227,7 +259,7 @@ def build_lawsuit_payload(
     if participants:
         payload["participants"] = participants
 
-    claims = build_claims(pedidos or [])
+    claims = build_claims(pedidos or [], resolver, nature_id=nature_id, default_rating_id=default_rating_id)
     if claims:
         payload["claims"] = claims
 

@@ -34,6 +34,12 @@ class FakeResolver:
     def resolve_status(self, name):
         return {"Ativo": 1}.get(name)
 
+    def resolve_claim_type(self, name, nature_id):
+        return {("Horas Extras", 10): 42, ("Danos", 10): 43}.get((name, nature_id))
+
+    def resolve_claim_probability(self, name):
+        return {"Provavel": 2, "Remota": 1}.get(name)
+
 
 def test_parse_valor_brl():
     assert parse_valor_brl("R$ 1.234,56") == 1234.56
@@ -41,15 +47,39 @@ def test_parse_valor_brl():
     assert parse_valor_brl("") is None
 
 
+def test_build_claims_resolves_claim_id_by_name_and_nature():
+    """'pedido' nao e texto livre — a API exige claim.id de um catalogo
+    restrito por natureza (GET /litigationclaimtypename filtrado por
+    natureId), confirmado ao vivo: 'Nome de pedido selecionado nao pode
+    ser utilizado com a natureza selecionada.'"""
+    claims = build_claims(
+        [{"pedido": "Horas Extras", "tipo": "Exito", "grau": "Provavel", "valor": "10.000,00"}],
+        FakeResolver(),
+        nature_id=10,
+        default_rating_id=99,
+    )
+    assert claims[0]["claim"] == {"id": 42}
+    assert claims[0]["natureId"] == 10
+
+
 def test_build_claims_maps_probability_and_amount():
-    claims = build_claims([
-        {"pedido": "Horas Extras", "tipo": "Exito", "grau": "Provavel", "valor": "10.000,00"},
-        {"pedido": "Danos", "tipo": "Perda", "grau": "Remota", "valor": "1.000,00"},
-    ])
-    assert claims[0]["probabilityType"] == "Success"
+    claims = build_claims(
+        [
+            {"pedido": "Horas Extras", "tipo": "Exito", "grau": "Provavel", "valor": "10.000,00"},
+            {"pedido": "Danos", "tipo": "Perda", "grau": "Remota", "valor": "1.000,00"},
+        ],
+        FakeResolver(),
+        nature_id=10,
+        default_rating_id=99,
+    )
+    rating0 = claims[0]["claimRatings"][0]
+    assert rating0["ProbabilityType"] == "Success"
     assert claims[0]["contingency"] == "Active"
-    assert claims[0]["claimAmount"]["value"] == 10000.0
-    assert claims[1]["probabilityType"] == "Loss"
+    assert rating0["ClaimAmount"]["Value"] == 10000.0
+    assert rating0["Probability"] == {"id": 2}
+    assert rating0["Rating"] == {"id": 99}
+    rating1 = claims[1]["claimRatings"][0]
+    assert rating1["ProbabilityType"] == "Loss"
     assert claims[1]["contingency"] == "Passive"
 
 

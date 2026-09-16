@@ -95,6 +95,29 @@ def test_resolve_contact_by_name_returns_none_when_not_found():
     assert r.resolve_contact_by_name("Ninguem") is None
 
 
+def test_resolve_claim_type_matches_catalog_by_name():
+    client = FakeClient({
+        "litigationclaimtypename": [
+            {"id": 42, "description": "Horas Extras"},
+            {"id": 43, "description": "Danos Materiais"},
+        ]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_claim_type("Horas Extras") == 42
+    assert r.resolve_claim_type("Inexistente") is None
+
+
+def test_resolve_claim_probability_matches_by_name():
+    client = FakeClient({
+        "litigationclaimratingprobability": [
+            {"id": 1, "probabilityType": 0, "description": "Possível"},
+            {"id": 2, "probabilityType": 0, "description": "Provável"},
+        ]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_claim_probability("Provável") == 2
+
+
 def test_resolve_contact_id_filters_by_identification_number_masked():
     """Contacts nao tem campo 'documentNumber' (confirmado ao vivo: a API
     responde "Could not find a property named 'documentNumber'"), e o campo
