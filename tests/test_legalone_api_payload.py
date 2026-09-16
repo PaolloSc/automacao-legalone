@@ -17,12 +17,22 @@ class FakeResolver:
         return {"Reclamacao Trabalhista": 7}.get(name)
 
     def resolve_posicao(self, name):
-        return {"Reclamado": 2}.get(name)
+        return {"Reclamado": 2, "Responsável": 6}.get(name)
 
     def resolve_contact_id(self, doc):
         return {"12345678000199": 100, "11122233344": 200}.get(
             "".join(ch for ch in str(doc) if ch.isdigit())
         )
+
+    def resolve_contact_by_name(self, name):
+        return {
+            "ACME LTDA": 100,
+            "Fulano": 200,
+            "Dra. Fulana": 300,
+        }.get(str(name).strip())
+
+    def resolve_status(self, name):
+        return {"Ativo": 1}.get(name)
 
 
 def test_parse_valor_brl():
@@ -48,13 +58,61 @@ def test_build_participants_omits_missing_contact():
         "cliente": "ACME LTDA",
         "cnpj_cliente": "12.345.678/0001-99",
         "posicao": "Reclamado",
-        "contrario": "Fulano",
+        "contrario": "Ninguem Cadastrado",
         "cpf_contrario": "000.000.000-00",
     }
     parts = build_participants(dados, FakeResolver())
     assert len(parts) == 1
     assert parts[0]["contactId"] == 100
     assert parts[0]["positionId"] == 2
+
+
+def test_build_participants_falls_back_to_name_without_document():
+    """Forms raramente traz CPF/CNPJ — precisa resolver cliente/contrario por nome."""
+    dados = {"cliente": "ACME LTDA", "contrario": "Fulano"}
+    parts = build_participants(dados, FakeResolver())
+    assert len(parts) == 2
+    assert parts[0] == {"contactId": 100, "isMainParticipant": True, "type": "Customer"}
+    assert parts[1] == {"contactId": 200, "isMainParticipant": False, "type": "OtherParty"}
+
+
+def test_build_participants_person_in_charge_uses_contact_id_not_user_id():
+    """A API rejeita 'userId' (nao existe em LitigationParticipantModel,
+    confirmado ao vivo) — advogado responsavel tem que ir como contactId,
+    igual todo outro participante, com a posicao fixa 'Responsável'."""
+    dados = {"advogado": "Dra. Fulana"}
+    parts = build_participants(dados, FakeResolver())
+    assert parts == [{
+        "contactId": 300,
+        "isMainParticipant": True,
+        "type": "PersonInCharge",
+        "positionId": 6,
+    }]
+
+
+def test_build_lawsuit_payload_folder_defaults_to_cnj():
+    dados = {"cnj": "0010307-23.2026.5.03.0089"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["folder"] == "0010307-23.2026.5.03.0089"
+
+
+def test_build_lawsuit_payload_folder_uses_explicit_value_when_present():
+    dados = {"cnj": "0010307-23.2026.5.03.0089", "folder": "Proc - 0007344"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["folder"] == "Proc - 0007344"
+
+
+def test_build_lawsuit_payload_status_defaults_to_ativo_when_unset():
+    dados = {"cnj": "0010307-23.2026.5.03.0089"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["statusId"] == 1
+
+
+def test_build_lawsuit_payload_office_ids_from_default():
+    dados = {"cnj": "0010307-23.2026.5.03.0089"}
+    payload = build_lawsuit_payload(dados, FakeResolver(), default_office_id=1)
+    assert payload["responsibleOfficeId"] == 1
+    assert payload["originOfficeId"] == 1
 
 
 def test_build_lawsuit_payload_full():

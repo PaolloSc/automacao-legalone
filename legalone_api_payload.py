@@ -58,12 +58,20 @@ def build_claims(pedidos: list[dict]) -> list[dict]:
     return claims
 
 
+def _resolve_client_contact_id(dados: dict, resolver) -> Optional[int]:
+    doc_cliente = _doc_cliente(dados)
+    if doc_cliente:
+        return resolver.resolve_contact_id(doc_cliente)
+    if dados.get("cliente") and hasattr(resolver, "resolve_contact_by_name"):
+        return resolver.resolve_contact_by_name(dados["cliente"])
+    return None
+
+
 def build_participants(dados: dict, resolver) -> list[dict]:
     participants: list[dict] = []
 
-    doc_cliente = _doc_cliente(dados)
-    if dados.get("cliente") and doc_cliente:
-        contact_id = resolver.resolve_contact_id(doc_cliente)
+    if dados.get("cliente"):
+        contact_id = _resolve_client_contact_id(dados, resolver)
         if contact_id:
             participant = {
                 "contactId": contact_id,
@@ -76,14 +84,38 @@ def build_participants(dados: dict, resolver) -> list[dict]:
             participants.append(participant)
 
     doc_contrario = _doc_contrario(dados)
-    if dados.get("contrario") and doc_contrario:
-        contact_id = resolver.resolve_contact_id(doc_contrario)
+    if dados.get("contrario"):
+        contact_id = (
+            resolver.resolve_contact_id(doc_contrario) if doc_contrario else None
+        ) or (
+            resolver.resolve_contact_by_name(dados["contrario"])
+            if hasattr(resolver, "resolve_contact_by_name")
+            else None
+        )
         if contact_id:
             participants.append({
                 "contactId": contact_id,
                 "isMainParticipant": False,
                 "type": "OtherParty",
             })
+
+    # Advogado responsavel: a API so aceita contactId (nao ha campo userId no
+    # LitigationParticipantModel — confirmado ao vivo), e o advogado tambem
+    # existe como Contact (nao so como User). Posicao "Responsavel" e fixa
+    # para esse tipo de participante, nao depende do caso.
+    advogado = dados.get("advogado") or dados.get("advogado_responsavel")
+    if advogado and hasattr(resolver, "resolve_contact_by_name"):
+        contact_id = resolver.resolve_contact_by_name(advogado)
+        if contact_id:
+            participant = {
+                "contactId": contact_id,
+                "isMainParticipant": True,
+                "type": "PersonInCharge",
+            }
+            position_id = resolver.resolve_posicao("Responsável")
+            if position_id:
+                participant["positionId"] = position_id
+            participants.append(participant)
 
     return participants
 
@@ -94,10 +126,12 @@ def build_lawsuit_payload(
     pedidos: Optional[list[dict]] = None,
     default_status_id: Optional[int] = None,
     default_area_id: Optional[int] = None,
+    default_office_id: Optional[int] = None,
 ) -> dict:
     payload: dict = {
         "identifierNumber": dados.get("cnj", ""),
         "type": dados.get("tipo") or "Judicial",
+        "folder": dados.get("folder") or dados.get("numero_pasta") or dados.get("cnj", ""),
     }
 
     if dados.get("titulo"):
@@ -106,6 +140,12 @@ def build_lawsuit_payload(
     nature_id = resolver.resolve_natureza(dados.get("natureza") or "")
     if nature_id:
         payload["natureId"] = nature_id
+
+    # Lawsuits exige escritorio (Office), nao area — nao ha system table para
+    # isso na API, entao vem so de config (LEGALONE_DEFAULT_OFFICE_ID).
+    if default_office_id:
+        payload["responsibleOfficeId"] = default_office_id
+        payload["originOfficeId"] = default_office_id
 
     area_name = dados.get("responsavel") or dados.get("advogado_responsavel") or ""
     area_id = resolver.resolve_area(area_name) or default_area_id
@@ -123,6 +163,9 @@ def build_lawsuit_payload(
     if dados.get("status_processo") and hasattr(resolver, "resolve_status"):
         status_id = resolver.resolve_status(dados.get("status_processo"))
     status_id = status_id or default_status_id
+    if not status_id and hasattr(resolver, "resolve_status"):
+        # Cadastro inicial sem status informado: assume "Ativo".
+        status_id = resolver.resolve_status("Ativo")
     if status_id:
         payload["statusId"] = status_id
 

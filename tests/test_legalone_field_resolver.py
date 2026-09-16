@@ -2,20 +2,22 @@ from legalone_field_resolver import FieldResolver
 
 
 class FakeClient:
-    """Client fake: registra paths chamados e devolve listas fixas."""
+    """Client fake: registra paths/params chamados e devolve listas fixas."""
 
     def __init__(self, tables):
         self.tables = tables
         self.calls = []
+        self.params_calls = []
 
     def get_json(self, path, params=None):
         self.calls.append(path)
+        self.params_calls.append(params)
         return {"value": self.tables.get(path, [])}
 
 
 def test_resolve_natureza_via_get_and_cache():
     client = FakeClient({
-        "SystemTables.Litigation/LitigationNatures": [
+        "LitigationNatures": [
             {"id": 10, "name": "Trabalhista"},
             {"id": 11, "name": "Civel"},
         ]
@@ -28,14 +30,14 @@ def test_resolve_natureza_via_get_and_cache():
 
 def test_resolve_natureza_accent_and_case_insensitive():
     client = FakeClient({
-        "SystemTables.Litigation/LitigationNatures": [{"id": 11, "name": "Civel"}]
+        "LitigationNatures": [{"id": 11, "name": "Civel"}]
     })
     r = FieldResolver(client)
     assert r.resolve_natureza("civel") == 11
 
 
 def test_resolve_returns_none_when_not_found():
-    client = FakeClient({"SystemTables.Litigation/LitigationNatures": []})
+    client = FakeClient({"LitigationNatures": []})
     r = FieldResolver(client)
     assert r.resolve_natureza("Inexistente") is None
 
@@ -49,13 +51,45 @@ def test_static_map_short_circuits_get():
 
 def test_resolve_posicao_and_tipo_acao_use_correct_paths():
     client = FakeClient({
-        "SystemTables.Litigation/LitigationParticipantPositions": [
+        "LitigationParticipantPositions": [
             {"id": 5, "name": "Reu"}
         ],
-        "SystemTables.Litigation/LitigationActionAppealProceduralIssuetypes": [
+        "LitigationActionAppealProceduralIssuetypes": [
             {"id": 7, "name": "Reclamacao Trabalhista"}
         ],
     })
     r = FieldResolver(client)
     assert r.resolve_posicao("Reu") == 5
     assert r.resolve_tipo_acao("Reclamacao Trabalhista") == 7
+
+
+def test_resolve_status_uses_singular_endpoint_name():
+    """LitigationStatus (singular) confirmado contra a API real; nao existe
+    tabela "LitigationStatuses" nem no Excel oficial de mapeamento."""
+    client = FakeClient({
+        "LitigationStatus": [{"id": 1, "name": "Ativo"}]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_status("Ativo") == 1
+
+
+def test_resolve_contact_by_name_strips_role_suffix():
+    """Forms manda 'Fulano (Reclamante)' — o sufixo nunca bate com o nome
+    cadastrado no LegalOne e precisa ser descartado antes de comparar."""
+    client = FakeClient({"Contacts": [{"id": 42, "name": "Fulano"}]})
+    r = FieldResolver(client)
+    assert r.resolve_contact_by_name("Fulano (Reclamante)") == 42
+
+
+def test_resolve_contact_by_name_escapes_single_quote_in_filter():
+    """Nome com aspas simples nao pode quebrar a sintaxe do $filter OData."""
+    client = FakeClient({"Contacts": []})
+    r = FieldResolver(client)
+    r.resolve_contact_by_name("O'Brien")
+    assert client.params_calls[0]["$filter"] == "contains(name,'O''Brien')"
+
+
+def test_resolve_contact_by_name_returns_none_when_not_found():
+    client = FakeClient({"Contacts": []})
+    r = FieldResolver(client)
+    assert r.resolve_contact_by_name("Ninguem") is None

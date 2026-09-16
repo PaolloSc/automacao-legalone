@@ -99,5 +99,6 @@ LEGALONE_API_CONFIG = {
     'base_url': os.getenv('LEGALONE_API_BASE', 'https://api.thomsonreuters.com/legalone/v1/api/rest'),
     'default_status_id': os.getenv('LEGALONE_DEFAULT_STATUS_ID', ''),
     'default_area_id': os.getenv('LEGALONE_DEFAULT_AREA_ID', ''),
+    'default_office_id': os.getenv('LEGALONE_DEFAULT_OFFICE_ID', ''),
     'timeout': 30,
 }
