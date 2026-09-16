@@ -1,4 +1,5 @@
 from legalone_api_payload import (
+    build_task_payload,
     build_claims,
     build_lawsuit_payload,
     build_participants,
@@ -286,3 +287,27 @@ def test_build_lawsuit_payload_full():
     assert payload["MonetaryAmountType"] == "Determined"
     assert len(payload["participants"]) == 2
     assert len(payload["claims"]) == 1
+
+
+def test_build_task_payload_resolves_participant_by_name():
+    """Tarefa segue o mesmo vocabulario do bot de navegador:
+    descricao/envolvido_nome/inicio/conclusao."""
+    from datetime import datetime
+    tarefa = {
+        "descricao": "Revisar cadastro do processo 0001",
+        "envolvido_nome": "Dra. Fulana",
+        "inicio": datetime(2026, 9, 20, 9, 0, 0),
+        "conclusao": datetime(2026, 9, 22, 9, 0, 0),
+    }
+    payload = build_task_payload(tarefa, FakeResolver(), default_office_id=1)
+    assert payload["description"] == "Revisar cadastro do processo 0001"
+    assert payload["responsibleOfficeId"] == 1
+    assert payload["startDateTime"] == "2026-09-20T09:00:00Z"
+    assert payload["endDateTime"] == "2026-09-22T09:00:00Z"
+    assert payload["status"] == {"id": 0}
+    assert payload["participants"] == [{
+        "contact": {"id": 300},
+        "isResponsible": True,
+        "isExecuter": True,
+        "isRequester": True,
+    }]

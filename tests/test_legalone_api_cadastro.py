@@ -74,3 +74,37 @@ def test_cadastrar_sem_cnj_falha_cedo():
     res = cad.cadastrar_processo({})
     assert res["sucesso"] is False
     assert "cnj" in str(res["erro"]).lower()
+
+
+@responses.activate
+def test_criar_tarefa_cria_e_vincula_ao_processo():
+    _add_token()
+    responses.add(responses.POST, f"{BASE}/Tasks", json={"id": 555}, status=201)
+    responses.add(
+        responses.POST,
+        f"{BASE}/Tasks/555/Relationships",
+        json={"id": 1, "linkId": 4242, "linkType": "Litigation"},
+        status=201,
+    )
+    cad = _make()
+    tarefa = {"descricao": "Revisar cadastro"}
+    res = cad.criar_tarefa(4242, tarefa)
+    assert res["sucesso"] is True
+    assert res["id"] == 555
+
+
+@responses.activate
+def test_criar_tarefa_falha_no_vinculo_reporta_erro():
+    _add_token()
+    responses.add(responses.POST, f"{BASE}/Tasks", json={"id": 555}, status=201)
+    responses.add(
+        responses.POST,
+        f"{BASE}/Tasks/555/Relationships",
+        json={"message": "invalid linkId"},
+        status=400,
+    )
+    cad = _make()
+    res = cad.criar_tarefa(4242, {"descricao": "Revisar cadastro"})
+    assert res["sucesso"] is False
+    assert res["id"] == 555
+    assert "400" in str(res["erro"])

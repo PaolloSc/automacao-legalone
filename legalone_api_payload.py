@@ -328,3 +328,48 @@ def build_lawsuit_payload(
         payload["claims"] = claims
 
     return payload
+
+
+def build_task_payload(
+    tarefa: dict,
+    resolver,
+    default_office_id: Optional[int] = None,
+    default_status_id: int = 0,
+    default_type_id: int = 4,
+) -> dict:
+    """Tarefa (TaskModel) — mesmo vocabulario do bot de navegador
+    (legalone_cadastro.py: descricao/envolvido_nome/inicio/conclusao).
+
+    default_type_id=4 ("Diversos") — tipo generico pra revisao/ciencia;
+    default_status_id=0 ("Pendente"). Vinculo ao processo NAO vai aqui —
+    e' feito depois via POST /Tasks/{id}/Relationships (sem campo pra
+    isso em TaskModel).
+    """
+    payload: dict = {
+        "description": tarefa.get("descricao", ""),
+        "status": {"id": default_status_id},
+        "typeId": default_type_id,
+    }
+    if default_office_id:
+        payload["responsibleOfficeId"] = default_office_id
+        payload["originOfficeId"] = default_office_id
+
+    inicio = tarefa.get("inicio")
+    if inicio:
+        payload["startDateTime"] = inicio.strftime("%Y-%m-%dT%H:%M:%SZ")
+    conclusao = tarefa.get("conclusao")
+    if conclusao:
+        payload["endDateTime"] = conclusao.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    envolvido = tarefa.get("envolvido_nome")
+    if envolvido and hasattr(resolver, "resolve_contact_by_name"):
+        contact_id = resolver.resolve_contact_by_name(envolvido)
+        if contact_id:
+            payload["participants"] = [{
+                "contact": {"id": contact_id},
+                "isResponsible": True,
+                "isExecuter": True,
+                "isRequester": True,
+            }]
+
+    return payload

@@ -5,7 +5,7 @@ import logging
 from typing import Optional
 
 from legalone_api_client import LegalOneApiClient
-from legalone_api_payload import build_lawsuit_payload
+from legalone_api_payload import build_lawsuit_payload, build_task_payload
 from legalone_field_resolver import FieldResolver
 
 logger = logging.getLogger("LEGALONE_API")
@@ -83,3 +83,34 @@ class LegalOneApiCadastro:
         erro = f"HTTP {status}: {str(body)[:300]}"
         logger.error("[API] Falha no cadastro CNJ=%s - %s", cnj, erro)
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
+
+    def criar_tarefa(self, lawsuit_id: int, tarefa: dict) -> dict:
+        """Cria uma tarefa (TaskModel) e vincula ao processo via
+        POST /Tasks/{id}/Relationships (TaskModel nao tem campo direto de
+        vinculo ao Lawsuit — confirmado ao vivo)."""
+        payload = build_task_payload(
+            tarefa,
+            self.resolver,
+            default_office_id=self.default_office_id,
+        )
+        status, body = self.client.post_json("Tasks", payload)
+        if not (200 <= status < 300):
+            erro = f"HTTP {status}: {str(body)[:300]}"
+            logger.error("[API] Falha ao criar tarefa: %s", erro)
+            return {"sucesso": False, "erro": erro, "id": None}
+
+        task_id = body.get("id") if isinstance(body, dict) else None
+        status2, body2 = self.client.post_json(
+            f"Tasks/{task_id}/Relationships",
+            {"linkId": lawsuit_id, "linkType": "Litigation"},
+        )
+        if not (200 <= status2 < 300):
+            erro = f"HTTP {status2}: {str(body2)[:300]}"
+            logger.error(
+                "[API] Tarefa %s criada mas falhou o vinculo ao processo %s: %s",
+                task_id, lawsuit_id, erro,
+            )
+            return {"sucesso": False, "erro": erro, "id": task_id}
+
+        logger.info("[API] Tarefa %s criada e vinculada ao processo %s", task_id, lawsuit_id)
+        return {"sucesso": True, "erro": None, "id": task_id}
