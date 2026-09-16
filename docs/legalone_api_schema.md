@@ -113,10 +113,23 @@ pela API real. Ver `CONTEXT.md` para o vocabulário PT↔EN.
   suporte LegalOne a tabela fixa desses valores). Não é "campo que não
   existe" como eu tinha documentado antes — é "campo real sem catálogo
   consultável". Não implementado por falta de forma de resolver nome→ID.
+- `resultDate`: string ISO 8601 simples (`"2026-09-16T00:00:00Z"`), sem
+  lookup nenhum. Implementado, convertendo o formato DD/MM/AAAA do Forms
+  (`data_julgamento` — "Data do julgamento/publicação da Sentença ou
+  Acórdão"). Confirmado ao vivo (PATCH 204).
 - **Vínculo entre processos**: não existe campo nenhum no `LawsuitModel`
-  pra isso (nem array de IDs, nem sub-resource) — confirma o que a
-  planilha Excel também dizia (`Links: N` = não disponível). Só existe no
-  fluxo de UI (`_preencher_vinculo_embargos_terceiro` no bot de navegador).
+  pra ligar dois processos principais entre si — confirma o que a
+  planilha Excel também dizia (`Links: N`). **Mas existe um mecanismo
+  parecido em outro lugar**: `AppealModel` e `ProceduralIssueModel`
+  (Recursos e Incidentes) têm `relatedLitigationType`
+  (`Lawsuit`/`Appeal`/`ProceduralIssue`) + `relatedLitigationId`, que
+  ligam o Recurso/Incidente ao processo/recurso/incidente de origem. Em
+  `AppealModel` é só leitura ("only available for GET method"); em
+  `ProceduralIssueModel` é editável. Isso é o equivalente de API do que o
+  bot de navegador já faz em
+  `_preencher_vinculo_embargos_terceiro`/"Vínculos" — só relevante se um
+  dia implementarmos cadastro de Recurso/Incidente via API (hoje só
+  cadastro inicial de Lawsuit está implementado).
 
 ## Histórico de divergências achadas ao vivo (16/09/2026)
 

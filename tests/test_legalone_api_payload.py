@@ -213,6 +213,15 @@ def test_build_lawsuit_payload_probability():
     assert payload["probability"] == {"id": 2}
 
 
+def test_build_lawsuit_payload_result_date_converts_br_date():
+    """resultDate e string ISO 8601 direta — sem lookup, sem tabela. Forms
+    manda 'Data do julgamento' em DD/MM/AAAA (data da publicacao da
+    Sentenca/Acordao = data do resultado)."""
+    dados = {"cnj": "0001", "data_julgamento": "16/09/2026"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["resultDate"] == "2026-09-16T00:00:00Z"
+
+
 def test_build_lawsuit_payload_risk():
     dados = {"cnj": "0001", "risco": "Alto"}
     payload = build_lawsuit_payload(dados, FakeResolver())

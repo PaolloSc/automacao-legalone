@@ -12,6 +12,19 @@ def _normalize(value) -> str:
     return text.lower().strip()
 
 
+def _data_br_para_iso(value) -> Optional[str]:
+    """'16/09/2026' -> '2026-09-16T00:00:00Z'. resultDate e' string ISO
+    8601 direta, sem lookup — so precisa converter o formato que o Forms
+    manda (DD/MM/AAAA)."""
+    if not value:
+        return None
+    match = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", str(value).strip())
+    if not match:
+        return None
+    dia, mes, ano = match.groups()
+    return f"{ano}-{mes}-{dia}T00:00:00Z"
+
+
 def parse_valor_brl(value) -> Optional[float]:
     """Converte 'R$ 1.234,56' em 1234.56; retorna None se vazio/inválido."""
     if not value:
@@ -270,6 +283,10 @@ def build_lawsuit_payload(
         probability_id = resolver.resolve_claim_probability(dados["grau_probabilidade"])
         if probability_id:
             payload["probability"] = {"id": probability_id}
+
+    result_date = _data_br_para_iso(dados.get("data_julgamento"))
+    if result_date:
+        payload["resultDate"] = result_date
 
     # risk/resultType/result/resultReason nao tem endpoint GET (confirmado
     # ao vivo) — so resolvem via STATIC_MAP minerado de processos reais.
