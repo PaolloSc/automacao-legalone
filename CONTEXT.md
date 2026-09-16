@@ -132,3 +132,34 @@ inteiros que ela nem lista).
   `contactId` também for um usuário licenciado do LegalOne — um `Contact`
   comum criado via `POST /individuals`/`POST /companies` não serve pra
   esse papel especificamente.
+- **Vínculo entre processos**: não existe pra `Lawsuit` (processo
+  principal) — sem campo, sem sub-resource, confirmado no OpenAPI oficial.
+  Existe um conceito parecido só em `AppealModel` (Recurso, somente
+  leitura) e `ProceduralIssueModel` (Incidente, editável):
+  `relatedLitigationType`/`relatedLitigationId`, ligando o Recurso/
+  Incidente ao processo/recurso/incidente de origem — equivalente de API
+  do que `_preencher_vinculo_embargos_terceiro` já faz no bot de
+  navegador. Só relevante se algum dia cadastrarmos Recurso/Incidente via
+  API (hoje só cadastro inicial de Lawsuit está implementado).
+- **Campos customizados** (`customFields`, `CustomFieldModel`) existem de
+  verdade e a estrutura (`customFieldId`/`textValue`/`contactIdValue`/
+  `dateValue`/`booleanValue`) é real — mas os **IDs são por tenant**
+  (`GET /customfieldsdefinitions`). No tenant de teste que usamos em
+  16/09/2026 os 30 campos configurados são genéricos de demo da Thomson
+  Reuters ("Nome da Mãe", "Benefício Econômico", "Próximo Passo" x20) —
+  nenhum corresponde a "Advogado responsável"/"Contrato de honorários"
+  que o Forms extrai. Não implementado por falta de tenant certo pra
+  descobrir os IDs reais do escritório — ver [[legalone_api_tenant_errado]].
+
+## Cuidado: sugestões de outras IAs sobre a API LegalOne não são fonte de verdade
+
+Um payload de exemplo gerado por outra IA (Gemini) trouxe `"type":
+"Opposing"` para participante — **não existe** no enum real
+(`Customer, PersonInCharge, OtherParty, Party, Other, LawyerOfOtherParty,
+Requester`), confirmado buscando a string inteira no OpenAPI oficial (zero
+ocorrências). A estrutura de `customFields` do mesmo exemplo bateu certo
+com o schema real — então parte de uma sugestão pode estar certa e parte
+inventada. Regra: qualquer nome de campo/endpoint sugerido por IA (Gemini,
+Claude, etc.) ou por documentação de terceiros precisa ser conferido
+contra `legal-one-firms-brazil-api-v10.json` (ou testado ao vivo) antes de
+entrar no código — nunca aceitar de olhos fechados.
