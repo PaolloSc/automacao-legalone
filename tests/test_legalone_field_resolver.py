@@ -117,6 +117,19 @@ def test_resolve_claim_type_matches_catalog_by_name():
     assert r.resolve_claim_type("Inexistente") is None
 
 
+def test_resolve_static_only_field_uses_static_map_without_get():
+    """risk/resultType/result/resultReason nao tem endpoint GET nenhum
+    (confirmado: nao existe path nem schema pra eles na spec oficial) — so
+    resolvem via STATIC_MAP, minerado de processos reais existentes com
+    $select. Sem GET de fallback: um kind sem entrada no static_map
+    simplesmente retorna None, nunca tenta rede."""
+    client = FakeClient({})
+    r = FieldResolver(client, static_map={"risk": {"alto": 1}})
+    assert r.resolve_risk("Alto") == 1
+    assert r.resolve_result_type("Acórdão") is None
+    assert client.calls == []
+
+
 def test_resolve_lawsuit_probability_reuses_claim_probability_table():
     """probability do PROCESSO (nao do pedido) usa a mesma tabela
     /litigationclaimratingprobability — confirmado ao vivo: PATCH com id=6

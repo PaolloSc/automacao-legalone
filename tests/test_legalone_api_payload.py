@@ -46,6 +46,9 @@ class FakeResolver:
     def resolve_comarca(self, name):
         return {"Abaetetuba": 4491}.get(name)
 
+    def resolve_risk(self, name):
+        return {"Alto": 1}.get(name)
+
 
 def test_parse_valor_brl():
     assert parse_valor_brl("R$ 1.234,56") == 1234.56
@@ -208,6 +211,12 @@ def test_build_lawsuit_payload_probability():
     dados = {"cnj": "0001", "grau_probabilidade": "Provavel"}
     payload = build_lawsuit_payload(dados, FakeResolver())
     assert payload["probability"] == {"id": 2}
+
+
+def test_build_lawsuit_payload_risk():
+    dados = {"cnj": "0001", "risco": "Alto"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["risk"] == {"id": 1}
 
 
 def test_build_lawsuit_payload_court():

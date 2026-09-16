@@ -271,6 +271,13 @@ def build_lawsuit_payload(
         if probability_id:
             payload["probability"] = {"id": probability_id}
 
+    # risk/resultType/result/resultReason nao tem endpoint GET (confirmado
+    # ao vivo) — so resolvem via STATIC_MAP minerado de processos reais.
+    if dados.get("risco") and hasattr(resolver, "resolve_risk"):
+        risk_id = resolver.resolve_risk(dados["risco"])
+        if risk_id:
+            payload["risk"] = {"id": risk_id}
+
     if dados.get("tribunal") and hasattr(resolver, "resolve_tribunal"):
         court_id = resolver.resolve_tribunal(dados["tribunal"])
         if court_id:

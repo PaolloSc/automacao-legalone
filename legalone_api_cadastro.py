@@ -11,7 +11,21 @@ from legalone_field_resolver import FieldResolver
 logger = logging.getLogger("LEGALONE_API")
 
 # Mapa estático do escritório. Preencha com IDs conhecidos para evitar GETs.
-STATIC_MAP: dict = {}
+#
+# "risk"/"result_type"/"result"/"result_reason" não têm NENHUM endpoint GET
+# na API (confirmado na spec oficial — sem path, sem schema) — só existem
+# aqui. Minerado em 16/09/2026 escaneando os Lawsuits reais do tenant via
+# GET /lawsuits?$select=risk,resultType,result,resultReason (398 processos
+# lidos). Amostra pequena e provavelmente incompleta — resultReason não
+# apareceu preenchido em nenhum processo, então não tem entrada nenhuma.
+STATIC_MAP: dict = {
+    # chaves ja normalizadas (sem acento/pontuacao) — ver _normalize() em
+    # legalone_field_resolver.py
+    "risk": {"alto": 1},
+    "result_type": {"acordao": 1, "sentenca": 4},
+    "result": {"parcialmente procedente": 1},
+    "result_reason": {},
+}
 
 LAWSUITS_PATH = "Lawsuits"
 

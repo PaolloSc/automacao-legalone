@@ -171,6 +171,28 @@ class FieldResolver:
             logger.warning("[RESOLVE] contato nao encontrado por nome: %s", nome_limpo)
         return contact_id
 
+    def _resolve_static_only(self, kind: str, name: Any) -> Optional[int]:
+        """Pra campos sem nenhum endpoint GET (risk/resultType/result/
+        resultReason — confirmado: nao existe path nem schema pra eles na
+        API oficial). So resolve via static_map, minerado de processos
+        reais existentes (GET /lawsuits com $select); nunca chama rede."""
+        key = _normalize(name)
+        if not key:
+            return None
+        return self.static_map.get(kind, {}).get(key)
+
+    def resolve_risk(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("risk", name)
+
+    def resolve_result_type(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("result_type", name)
+
+    def resolve_result(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("result", name)
+
+    def resolve_result_reason(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("result_reason", name)
+
     def resolve_claim_type(self, name: Any, nature_id: Any = None) -> Optional[int]:
         """Pedido nao e texto livre: vem de /litigationclaimtypename, um
         catalogo restrito por natureza (confirmado ao vivo: pedido fora do
