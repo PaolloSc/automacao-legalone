@@ -49,6 +49,9 @@ class FakeResolver:
     def resolve_risk(self, name):
         return {"Alto": 1}.get(name)
 
+    def resolve_result(self, name):
+        return {"Procedente": 7}.get(name)
+
 
 def test_parse_valor_brl():
     assert parse_valor_brl("R$ 1.234,56") == 1234.56
@@ -211,6 +214,24 @@ def test_build_lawsuit_payload_probability():
     dados = {"cnj": "0001", "grau_probabilidade": "Provavel"}
     payload = build_lawsuit_payload(dados, FakeResolver())
     assert payload["probability"] == {"id": 2}
+
+
+def test_build_lawsuit_payload_distribution_date_converts_br_date():
+    dados = {"cnj": "0001", "data_distribuicao": "26/08/2026"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["distributionDate"] == "2026-08-26T00:00:00Z"
+
+
+def test_build_lawsuit_payload_old_number_passthrough():
+    dados = {"cnj": "0001", "numero_antigo": "12345"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["oldNumber"] == "12345"
+
+
+def test_build_lawsuit_payload_result():
+    dados = {"cnj": "0001", "resultado": "Procedente"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["result"] == {"id": 7}
 
 
 def test_build_lawsuit_payload_result_date_converts_br_date():

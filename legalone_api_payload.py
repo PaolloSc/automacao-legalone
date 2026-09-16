@@ -288,6 +288,18 @@ def build_lawsuit_payload(
     if result_date:
         payload["resultDate"] = result_date
 
+    distribution_date = _data_br_para_iso(dados.get("data_distribuicao"))
+    if distribution_date:
+        payload["distributionDate"] = distribution_date
+
+    if dados.get("numero_antigo"):
+        payload["oldNumber"] = dados["numero_antigo"]
+
+    if dados.get("resultado") and hasattr(resolver, "resolve_result"):
+        result_id = resolver.resolve_result(dados["resultado"])
+        if result_id:
+            payload["result"] = {"id": result_id}
+
     # risk/resultType/result/resultReason nao tem endpoint GET (confirmado
     # ao vivo) — so resolvem via STATIC_MAP minerado de processos reais.
     if dados.get("risco") and hasattr(resolver, "resolve_risk"):
