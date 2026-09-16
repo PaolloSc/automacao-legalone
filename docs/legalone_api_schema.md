@@ -101,13 +101,18 @@ pela API real. Ver `CONTEXT.md` para o vocabulário PT↔EN.
   confirmado ao vivo: `"O campo 'stateId' é obrigatório quando o campo
   'jurisdictionId' possui valor"` (idem `justiceId`). Não implementado
   ainda: não há dado do Forms que resolva os três com confiança.
-- `probability`/`risk` no nível do **processo** (não do pedido) são
-  `SimplifiedEntityModel` mas **não têm endpoint REST próprio** — não
-  existe `/litigationprobability` nem `/litigationrisk` no OpenAPI oficial.
-  Provavelmente só editável pela UI, ou preenchido automaticamente a
-  partir dos `claims`. Não implementado.
-- `result`/`resultType`/`resultReason`: mesma situação — nenhum endpoint
-  de catálogo encontrado no OpenAPI. Não implementado.
+- `probability` no nível do **processo** (não do pedido) **é editável**
+  (confirmado ao vivo, PATCH 204) e reusa a mesma tabela dos pedidos
+  (`GET /litigationclaimratingprobability`) — implementado.
+- `risk`, `resultType`, `result`, `resultReason` **são editáveis**
+  (confirmado ao vivo — `risk: {"id": 1}` e `resultType: {"id": 1}`
+  persistiram certo), mas **não há nenhum endpoint de catálogo** pra
+  descobrir os IDs válidos por nome (nem path, nem schema, buscado em toda
+  a especificação). Só dá pra usar se você já souber o ID de antemão (ex.:
+  lendo de um processo real existente e reaproveitando, ou perguntando ao
+  suporte LegalOne a tabela fixa desses valores). Não é "campo que não
+  existe" como eu tinha documentado antes — é "campo real sem catálogo
+  consultável". Não implementado por falta de forma de resolver nome→ID.
 - **Vínculo entre processos**: não existe campo nenhum no `LawsuitModel`
   pra isso (nem array de IDs, nem sub-resource) — confirma o que a
   planilha Excel também dizia (`Links: N` = não disponível). Só existe no

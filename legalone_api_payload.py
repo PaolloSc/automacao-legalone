@@ -263,6 +263,14 @@ def build_lawsuit_payload(
     if probabilidade:
         payload["probabilityType"] = "Loss" if probabilidade == "perda" else "Success"
 
+    # Reusa a mesma tabela do pedido (/litigationclaimratingprobability) —
+    # confirmado ao vivo, o processo tem seu proprio grau de probabilidade
+    # (possivel/provavel/remota) independente do dos pedidos.
+    if dados.get("grau_probabilidade") and hasattr(resolver, "resolve_claim_probability"):
+        probability_id = resolver.resolve_claim_probability(dados["grau_probabilidade"])
+        if probability_id:
+            payload["probability"] = {"id": probability_id}
+
     if dados.get("tribunal") and hasattr(resolver, "resolve_tribunal"):
         court_id = resolver.resolve_tribunal(dados["tribunal"])
         if court_id:

@@ -201,6 +201,15 @@ def test_build_lawsuit_payload_contingency_ativa_exito():
     assert payload["probabilityType"] == "Success"
 
 
+def test_build_lawsuit_payload_probability():
+    """probability do processo (SimplifiedEntityModel) reusa a mesma
+    tabela do pedido (/litigationclaimratingprobability) — confirmado ao
+    vivo via PATCH."""
+    dados = {"cnj": "0001", "grau_probabilidade": "Provavel"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["probability"] == {"id": 2}
+
+
 def test_build_lawsuit_payload_court():
     """jurisdictionId (comarca) fica de fora por enquanto: a API exige
     stateId + justiceId junto com ele (confirmado ao vivo) e não há dado

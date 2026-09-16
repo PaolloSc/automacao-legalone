@@ -117,6 +117,17 @@ def test_resolve_claim_type_matches_catalog_by_name():
     assert r.resolve_claim_type("Inexistente") is None
 
 
+def test_resolve_lawsuit_probability_reuses_claim_probability_table():
+    """probability do PROCESSO (nao do pedido) usa a mesma tabela
+    /litigationclaimratingprobability — confirmado ao vivo: PATCH com id=6
+    ("Provável") persistiu certo no processo."""
+    client = FakeClient({
+        "litigationclaimratingprobability": [{"id": 6, "description": "Provável"}]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_claim_probability("Provável") == 6
+
+
 def test_resolve_claim_probability_matches_by_name():
     client = FakeClient({
         "litigationclaimratingprobability": [
