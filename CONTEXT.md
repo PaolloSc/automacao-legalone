@@ -101,3 +101,34 @@ importante nessa edição: o prompt vivo do Copilot **não tem mais** as
 seções `### RECURSO`/`### ARQUIVAMENTO COMPLETO` (cortadas em algum
 momento pelo limite de 8.000 caracteres, doc desatualizado) — pendente
 de correção numa sessão própria.
+
+## Vocabulário: cadastro via API REST (Legal One Firms Brazil)
+
+A fonte de verdade pra nomes de campo/endpoint da API é o OpenAPI oficial
+(`legal-one-firms-brazil-api-v10.yaml`, baixado do portal da Thomson
+Reuters — ver `docs/legalone_api_schema.md`), **não** a planilha Excel
+"API - Resource Mapping" que circulava antes (validada errada em vários
+pontos ao vivo em 16/09/2026: paths, nomes de campo e até endpoints
+inteiros que ela nem lista).
+
+- **Pedido** (termo do Forms/negócio) = **Claim** na API
+  (`LitigationClaimModel`). Não é texto livre: `claim` é uma referência
+  (`{"id": N}`) a um item de um catálogo restrito por natureza do processo
+  (`GET /litigationclaimtypename`, filtrado por `natureId`). O bot de
+  navegador (`legalone_cadastro.py`) já resolve isso com um catálogo
+  próprio (`PEDIDOS_CATALOGO_LEGALONE`); a API não tem esse catálogo
+  embutido em lugar nenhum além dessa mesma system table.
+- **Classificação do pedido** (êxito/perda, possível/provável/remota) não
+  é um conceito único — a API separa em quatro, todos dentro de
+  `claimRatings[]` (`LitigationClaimRatingModel`):
+  - `ProbabilityType`: enum inline `Success`/`Loss` (êxito vs. perda).
+  - `Probability`: referência a `GET /litigationclaimratingprobability`
+    (possível/provável/remota).
+  - `Status`: referência a `GET /litigationclaimratingsstatus`.
+  - `Rating`: referência a `GET /litigationclaimsratingstypes`.
+- **Advogado responsável** (termo do Forms) = participante do tipo
+  `PersonInCharge` em `LitigationParticipantModel` — sempre `contactId`
+  (nunca `userId`, esse campo não existe no schema). Só resolve se o
+  `contactId` também for um usuário licenciado do LegalOne — um `Contact`
+  comum criado via `POST /individuals`/`POST /companies` não serve pra
+  esse papel especificamente.
