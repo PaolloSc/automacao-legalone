@@ -17,7 +17,7 @@ class FakeResolver:
         return {"Reclamacao Trabalhista": 7}.get(name)
 
     def resolve_posicao(self, name):
-        return {"Reclamado": 2, "Responsável": 6}.get(name)
+        return {"Réu": 2, "Autor": 1, "Responsável": 6}.get(name)
 
     def resolve_contact_id(self, doc):
         return {"12345678000199": 100, "11122233344": 200}.get(
@@ -72,8 +72,12 @@ def test_build_participants_falls_back_to_name_without_document():
     dados = {"cliente": "ACME LTDA", "contrario": "Fulano"}
     parts = build_participants(dados, FakeResolver())
     assert len(parts) == 2
-    assert parts[0] == {"contactId": 100, "isMainParticipant": True, "type": "Customer"}
-    assert parts[1] == {"contactId": 200, "isMainParticipant": False, "type": "OtherParty"}
+    assert parts[0] == {
+        "contactId": 100, "isMainParticipant": True, "type": "Customer", "positionId": 2,
+    }
+    assert parts[1] == {
+        "contactId": 200, "isMainParticipant": False, "type": "OtherParty", "positionId": 1,
+    }
 
 
 def test_build_participants_person_in_charge_uses_contact_id_not_user_id():
@@ -113,6 +117,36 @@ def test_build_lawsuit_payload_office_ids_from_default():
     payload = build_lawsuit_payload(dados, FakeResolver(), default_office_id=1)
     assert payload["responsibleOfficeId"] == 1
     assert payload["originOfficeId"] == 1
+
+
+def test_build_participants_customer_position_defaults_to_reu_when_missing():
+    """Sem 'posicao' explicita e sem pista no funcao_rcte, cliente vira Réu
+    por padrao — mesma regra ja usada no bot de navegador para trabalhista
+    (o escritorio normalmente defende o empregador)."""
+    dados = {"cliente": "ACME LTDA", "cnpj_cliente": "12.345.678/0001-99"}
+    parts = build_participants(dados, FakeResolver())
+    assert parts[0]["positionId"] == 2
+
+
+def test_build_participants_customer_position_infers_autor_from_funcao_rcte():
+    """Se o texto do 'Funcao exercida pelo RCTE' indicar que o cliente e o
+    reclamante (autor), nao usa o default de reu."""
+    dados = {
+        "cliente": "ACME LTDA",
+        "cnpj_cliente": "12.345.678/0001-99",
+        "funcao_rcte": "Reclamante - autor da acao",
+    }
+    parts = build_participants(dados, FakeResolver())
+    assert parts[0]["positionId"] == 1
+
+
+def test_build_participants_other_party_gets_opposite_position():
+    """Contrario fica com a posicao oposta a do cliente — se o cliente e Réu
+    (default), o contrario e Autor."""
+    dados = {"cliente": "ACME LTDA", "cnpj_cliente": "12.345.678/0001-99", "contrario": "Fulano"}
+    parts = build_participants(dados, FakeResolver())
+    otherparty = next(p for p in parts if p["type"] == "OtherParty")
+    assert otherparty["positionId"] == 1
 
 
 def test_build_lawsuit_payload_full():

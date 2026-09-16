@@ -40,6 +40,46 @@ def _doc_contrario(dados: dict) -> str:
     )
 
 
+# LitigationParticipantPositions (system table real) so tem os termos
+# genericos do processo civil — "Reclamado"/"Reclamante" (jargao trabalhista
+# que o Forms manda) nao existem la, entao precisam virar Réu/Autor antes de
+# resolver o ID.
+_POSICAO_TRABALHISTA_PARA_GENERICA = {
+    "reclamado": "Réu",
+    "reclamante": "Autor",
+}
+
+
+def _normalizar_posicao(posicao: str) -> str:
+    chave = _normalize(posicao)
+    return _POSICAO_TRABALHISTA_PARA_GENERICA.get(chave, posicao)
+
+
+_POSICAO_OPOSTA = {"Réu": "Autor", "Autor": "Réu"}
+
+
+def _posicao_contrario(dados: dict) -> str:
+    """O contrario fica no polo oposto ao do cliente."""
+    posicao_cliente = _normalizar_posicao(_posicao_cliente(dados))
+    return _POSICAO_OPOSTA.get(posicao_cliente, posicao_cliente)
+
+
+def _posicao_cliente(dados: dict) -> str:
+    """Mesma regra do bot de navegador (legalone_cadastro.py): sem 'posicao'
+    explicita, usa a pista do funcao_rcte; sem pista, o escritorio
+    normalmente defende o empregador (Réu)."""
+    posicao = dados.get("posicao")
+    if posicao:
+        return posicao
+
+    funcao_rcte = _normalize(dados.get("funcao_rcte") or "")
+    if "reclamado" in funcao_rcte or "reu" in funcao_rcte:
+        return "Reclamado"
+    if "reclamante" in funcao_rcte or "autor" in funcao_rcte:
+        return "Reclamante"
+    return "Reclamado"
+
+
 def build_claims(pedidos: list[dict]) -> list[dict]:
     claims = []
     for pedido in pedidos or []:
@@ -78,7 +118,7 @@ def build_participants(dados: dict, resolver) -> list[dict]:
                 "isMainParticipant": True,
                 "type": "Customer",
             }
-            position_id = resolver.resolve_posicao(dados.get("posicao") or "")
+            position_id = resolver.resolve_posicao(_normalizar_posicao(_posicao_cliente(dados)))
             if position_id:
                 participant["positionId"] = position_id
             participants.append(participant)
@@ -93,11 +133,15 @@ def build_participants(dados: dict, resolver) -> list[dict]:
             else None
         )
         if contact_id:
-            participants.append({
+            participant = {
                 "contactId": contact_id,
                 "isMainParticipant": False,
                 "type": "OtherParty",
-            })
+            }
+            position_id = resolver.resolve_posicao(_posicao_contrario(dados))
+            if position_id:
+                participant["positionId"] = position_id
+            participants.append(participant)
 
     # Advogado responsavel: a API so aceita contactId (nao ha campo userId no
     # LitigationParticipantModel — confirmado ao vivo), e o advogado tambem
