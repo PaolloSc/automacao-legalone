@@ -5,7 +5,13 @@ import logging
 from typing import Optional
 
 from legalone_api_client import LegalOneApiClient
-from legalone_api_payload import build_appeal_payload, build_lawsuit_payload, build_task_payload
+from legalone_api_payload import (
+    build_appeal_payload,
+    build_archive_payload,
+    build_decision_payload,
+    build_lawsuit_payload,
+    build_task_payload,
+)
 from legalone_field_resolver import FieldResolver
 
 logger = logging.getLogger("LEGALONE_API")
@@ -117,6 +123,33 @@ class LegalOneApiCadastro:
         erro = f"HTTP {status}: {str(body)[:300]}"
         logger.error("[API] Falha no cadastro de recurso CNJ=%s - %s", cnj, erro)
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
+
+    def atualizar_decisao(self, lawsuit_id: int, dados: dict) -> dict:
+        """PATCH em Lawsuits/{id} pra registrar resultado/decisao — nao
+        cria nada novo, so' preenche os campos que ja existem no processo
+        (sem endpoint dedicado de Decisao — confirmado na spec oficial)."""
+        payload = build_decision_payload(dados or {}, self.resolver)
+        status, body = self.client.patch_json(f"{LAWSUITS_PATH}/{lawsuit_id}", payload)
+        if 200 <= status < 300:
+            logger.info("[API] Decisao registrada no processo %s", lawsuit_id)
+            return {"sucesso": True, "erro": None, "payload": payload}
+
+        erro = f"HTTP {status}: {str(body)[:300]}"
+        logger.error("[API] Falha ao registrar decisao no processo %s - %s", lawsuit_id, erro)
+        return {"sucesso": False, "erro": erro, "payload": payload}
+
+    def arquivar_processo(self, lawsuit_id: int, dados: dict) -> dict:
+        """PATCH em Lawsuits/{id} pra arquivar/dar baixa — idem, sem
+        endpoint dedicado de Arquivamento (confirmado na spec oficial)."""
+        payload = build_archive_payload(dados or {}, self.resolver)
+        status, body = self.client.patch_json(f"{LAWSUITS_PATH}/{lawsuit_id}", payload)
+        if 200 <= status < 300:
+            logger.info("[API] Processo %s arquivado", lawsuit_id)
+            return {"sucesso": True, "erro": None, "payload": payload}
+
+        erro = f"HTTP {status}: {str(body)[:300]}"
+        logger.error("[API] Falha ao arquivar processo %s - %s", lawsuit_id, erro)
+        return {"sucesso": False, "erro": erro, "payload": payload}
 
     def criar_tarefa(self, lawsuit_id: int, tarefa: dict) -> dict:
         """Cria uma tarefa (TaskModel) e vincula ao processo via

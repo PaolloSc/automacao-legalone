@@ -143,3 +143,51 @@ def test_cadastrar_recurso_sem_cnj_falha_cedo():
     res = cad.cadastrar_recurso({}, related_lawsuit_id=408)
     assert res["sucesso"] is False
     assert "cnj" in str(res["erro"]).lower()
+
+
+@responses.activate
+def test_atualizar_decisao_sucesso():
+    _add_token()
+    responses.add(responses.PATCH, f"{BASE}/Lawsuits/408", status=204)
+    cad = _make()
+    res = cad.atualizar_decisao(408, {"resultado": "Procedente", "data_julgamento": "17/09/2026"})
+    assert res["sucesso"] is True
+
+
+@responses.activate
+def test_atualizar_decisao_falha_http_retorna_erro():
+    _add_token()
+    responses.add(
+        responses.PATCH,
+        f"{BASE}/Lawsuits/408",
+        json={"message": "invalid result.id"},
+        status=400,
+    )
+    cad = _make()
+    res = cad.atualizar_decisao(408, {"resultado": "Procedente"})
+    assert res["sucesso"] is False
+    assert "400" in str(res["erro"])
+
+
+@responses.activate
+def test_arquivar_processo_sucesso():
+    _add_token()
+    responses.add(responses.PATCH, f"{BASE}/Lawsuits/408", status=204)
+    cad = _make()
+    res = cad.arquivar_processo(408, {"status": "Encerrado", "data_encerramento": "17/09/2026"})
+    assert res["sucesso"] is True
+
+
+@responses.activate
+def test_arquivar_processo_falha_http_retorna_erro():
+    _add_token()
+    responses.add(
+        responses.PATCH,
+        f"{BASE}/Lawsuits/408",
+        json={"message": "invalid statusId"},
+        status=400,
+    )
+    cad = _make()
+    res = cad.arquivar_processo(408, {"status": "Encerrado"})
+    assert res["sucesso"] is False
+    assert "400" in str(res["erro"])

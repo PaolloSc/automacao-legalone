@@ -408,3 +408,51 @@ def build_appeal_payload(
     payload["relatedLitigationType"] = "Lawsuit"
     payload["relatedLitigationId"] = related_lawsuit_id
     return payload
+
+
+def build_decision_payload(dados: dict, resolver) -> dict:
+    """PATCH minimo pra registrar uma decisao num Lawsuit ja cadastrado.
+    'resultDate' e 'decisionDate' sao campos distintos no schema oficial
+    (resultDate generico vs. decisionDate = 'Data da sentenca') — nao
+    reusa build_lawsuit_payload porque so estes 3 campos mudam, sem tocar
+    no resto do processo."""
+    payload: dict = {}
+
+    if dados.get("resultado") and hasattr(resolver, "resolve_result"):
+        result_id = resolver.resolve_result(dados["resultado"])
+        if result_id:
+            payload["result"] = {"id": result_id}
+
+    result_date = _data_br_para_iso(dados.get("data_julgamento"))
+    if result_date:
+        payload["resultDate"] = result_date
+
+    decision_date = _data_br_para_iso(dados.get("data_sentenca"))
+    if decision_date:
+        payload["decisionDate"] = decision_date
+
+    return payload
+
+
+def build_archive_payload(dados: dict, resolver) -> dict:
+    """PATCH minimo pra arquivar/dar baixa num Lawsuit ja cadastrado.
+    'closed' existe no schema mas a API rejeita ele em PATCH (confirmado
+    ao vivo: "A propriedade 'closed' nao deve ser informada para uma acao
+    de alteracao") e nao muda sozinho quando statusId vira "Arquivado" —
+    fica de fora do payload; o arquivamento e' feito so por statusId +
+    closingDate + closingReason."""
+    payload: dict = {}
+
+    if dados.get("status"):
+        status_id = resolver.resolve_status(dados["status"])
+        if status_id:
+            payload["statusId"] = status_id
+
+    closing_date = _data_br_para_iso(dados.get("data_encerramento"))
+    if closing_date:
+        payload["closingDate"] = closing_date
+
+    if dados.get("motivo_encerramento"):
+        payload["closingReason"] = dados["motivo_encerramento"]
+
+    return payload

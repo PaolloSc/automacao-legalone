@@ -116,3 +116,20 @@ class LegalOneApiClient:
         except Exception as e:
             logger.error("[POST] %s erro: %s", path, e)
             return 0, {"error": str(e)}
+
+    def patch_json(self, path: str, payload: dict) -> tuple[int, Any]:
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        try:
+            resp = self.session.patch(url, json=payload,
+                                      headers=self._headers(), timeout=self.timeout)
+            try:
+                body = resp.json()
+            except Exception:
+                body = {"raw": resp.text[:500]}
+            if resp.status_code >= 400:
+                logger.error("[PATCH] %s status=%s body=%s", path,
+                             resp.status_code, str(body)[:300])
+            return resp.status_code, body
+        except Exception as e:
+            logger.error("[PATCH] %s erro: %s", path, e)
+            return 0, {"error": str(e)}

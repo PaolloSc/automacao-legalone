@@ -1,5 +1,7 @@
 from legalone_api_payload import (
     build_appeal_payload,
+    build_archive_payload,
+    build_decision_payload,
     build_task_payload,
     build_claims,
     build_lawsuit_payload,
@@ -339,6 +341,52 @@ def test_build_task_payload_resolves_participant_by_name():
         "isExecuter": True,
         "isRequester": True,
     }]
+
+
+def test_build_decision_payload_sets_result_and_dates():
+    """PATCH minimo pra registrar decisao: result.id (mesmo catalogo do
+    cadastro), resultDate e decisionDate ('Data da sentenca' — campo
+    distinto de resultDate, confirmado no schema oficial)."""
+    dados = {
+        "resultado": "Procedente",
+        "data_julgamento": "17/09/2026",
+        "data_sentenca": "16/09/2026",
+    }
+    payload = build_decision_payload(dados, FakeResolver())
+    assert payload == {
+        "result": {"id": 7},
+        "resultDate": "2026-09-17T00:00:00Z",
+        "decisionDate": "2026-09-16T00:00:00Z",
+    }
+
+
+def test_build_decision_payload_omits_result_when_not_found():
+    payload = build_decision_payload({"resultado": "Inexistente"}, FakeResolver())
+    assert "result" not in payload
+
+
+def test_build_archive_payload_sets_status_and_closing_fields():
+    """'closed' fica de fora do payload de proposito: a API rejeita esse
+    campo em PATCH (confirmado ao vivo, 400 'nao deve ser informada para
+    uma acao de alteracao') e ele nao muda sozinho por causa do statusId."""
+    dados = {
+        "status": "Ativo",
+        "data_encerramento": "17/09/2026",
+        "motivo_encerramento": "Acordo cumprido",
+    }
+    payload = build_archive_payload(dados, FakeResolver())
+    assert payload == {
+        "statusId": 1,
+        "closingDate": "2026-09-17T00:00:00Z",
+        "closingReason": "Acordo cumprido",
+    }
+    assert "closed" not in payload
+
+
+def test_build_archive_payload_omits_status_when_not_found():
+    payload = build_archive_payload({"status": "Inexistente"}, FakeResolver())
+    assert "statusId" not in payload
+    assert "closed" not in payload
 
 
 def test_build_appeal_payload_links_to_related_lawsuit():

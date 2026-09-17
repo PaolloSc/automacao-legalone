@@ -230,3 +230,25 @@ contra a API real, nesta ordem de descoberta:
     foi encontrada"). Vale tanto para `Lawsuit.probability` quanto para
     `claimRatings[].Probability` — `resolve_claim_probability` agora recebe
     esse tipo e desambigua.
+
+## Decisão e Arquivamento via API (17/09/2026)
+
+Implementados como PATCH em `Lawsuits/{id}` (não existe endpoint dedicado
+de Decisão/Arquivamento, confirmado no schema completo) — `atualizar_decisao`
+e `arquivar_processo` em `legalone_api_cadastro.py`.
+
+Uma sugestão externa (não-verificada) propôs enviar `"closed": true` no
+payload de arquivamento. **Errado, confirmado ao vivo**: a API rejeita esse
+campo em PATCH (400 "A propriedade 'closed' não deve ser informada para uma
+ação de alteração"), e mesmo colocando `statusId` como "Arquivado" +
+`closingDate`, o campo `closed` continua `false` no GET — não existe forma
+de setá-lo via API nesta rodada de testes. O arquivamento fica só com
+`statusId` + `closingDate` + `closingReason`.
+
+A mesma sugestão também dizia que o `jurisdictionId` (Foro/Comarca) precisa
+de `stateId` **e** `levelId` (Instância) juntos. Conferido no schema: errado
+— `LitigationJurisdictionModel` (o catálogo do Foro) só tem `justiceId` +
+`stateId` como campos próprios; `levelId` é uma hierarquia paralela
+(Justiça → Instância) sem relação com a busca de Foro. A limitação real
+documentada no item 8 acima (falta Estado/Justiça confiável vindo do Forms)
+continua de pé, só a causa que a sugestão externa apontou estava errada.

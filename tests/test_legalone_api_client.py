@@ -48,6 +48,17 @@ def test_post_json_returns_body_and_status():
     assert body["id"] == 999
 
 
+@responses.activate
+def test_patch_json_returns_body_and_status():
+    responses.add(responses.POST, TOKEN_URL,
+                  json={"access_token": "tok", "expires_in": 3600}, status=200)
+    responses.add(responses.PATCH, f"{BASE}/Lawsuits/408",
+                  status=204)
+    c = make_client()
+    status, body = c.patch_json("Lawsuits/408", {"closed": True})
+    assert status == 204
+
+
 def test_configured_false_when_no_creds():
     c = LegalOneApiClient(client_id="", client_secret="",
                           token_url=TOKEN_URL, base_url=BASE)
