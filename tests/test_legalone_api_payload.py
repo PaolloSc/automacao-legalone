@@ -39,8 +39,14 @@ class FakeResolver:
     def resolve_claim_type(self, name, nature_id):
         return {("Horas Extras", 10): 42, ("Danos", 10): 43}.get((name, nature_id))
 
-    def resolve_claim_probability(self, name):
-        return {"Provavel": 2, "Remota": 1}.get(name)
+    def resolve_claim_probability(self, name, probability_type=None):
+        table = {
+            ("Provavel", "Success"): 2,
+            ("Remota", "Success"): 1,
+            ("Provavel", "Loss"): 6,
+            ("Remota", "Loss"): 7,
+        }
+        return table.get((name, probability_type or "Success"))
 
     def resolve_tribunal(self, name):
         return {"TRT da 8ª Região": 299}.get(name)
@@ -95,6 +101,21 @@ def test_build_claims_maps_probability_and_amount():
     rating1 = claims[1]["claimRatings"][0]
     assert rating1["ProbabilityType"] == "Loss"
     assert claims[1]["contingency"] == "Passive"
+    assert rating1["Probability"] == {"id": 7}
+
+
+def test_build_claims_probability_lookup_uses_success_or_loss_range():
+    """/litigationclaimratingprobability tem duas faixas paralelas de id
+    (confirmado ao vivo via PATCH: id da faixa errada dá 400 "Probabilidade
+    selecionada nao foi encontrada") — 'Provavel' de Exito e 'Provavel' de
+    Perda sao ids diferentes, e o pedido ja sabe seu proprio tipo."""
+    claims = build_claims(
+        [{"pedido": "Danos", "tipo": "Perda", "grau": "Provavel", "valor": "1.000,00"}],
+        FakeResolver(),
+        nature_id=10,
+        default_rating_id=99,
+    )
+    assert claims[0]["claimRatings"][0]["Probability"] == {"id": 6}
 
 
 def test_build_participants_omits_missing_contact():
@@ -216,6 +237,12 @@ def test_build_lawsuit_payload_probability():
     dados = {"cnj": "0001", "grau_probabilidade": "Provavel"}
     payload = build_lawsuit_payload(dados, FakeResolver())
     assert payload["probability"] == {"id": 2}
+
+
+def test_build_lawsuit_payload_probability_uses_loss_range_when_perda():
+    dados = {"cnj": "0001", "probabilidade": "Perda", "grau_probabilidade": "Provavel"}
+    payload = build_lawsuit_payload(dados, FakeResolver())
+    assert payload["probability"] == {"id": 6}
 
 
 def test_build_lawsuit_payload_distribution_date_converts_br_date():

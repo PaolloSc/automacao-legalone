@@ -228,12 +228,17 @@ class FieldResolver:
 
         return candidatos[0].get("id")
 
-    def resolve_claim_probability(self, name: Any) -> Optional[int]:
-        """Grau (possivel/provavel/remota) via /litigationclaimratingprobability.
+    # /litigationclaimratingprobability guarda duas faixas paralelas de id
+    # por `probabilityType` (0/1) — confirmado ao vivo via PATCH em
+    # Lawsuits/{id}: id da faixa errada da 400 "Probabilidade selecionada
+    # nao foi encontrada". 0 = Success (Exito), 1 = Loss (Perda).
+    _PROBABILITY_TYPE_MAP = {"Success": 0, "Loss": 1}
 
-        A tabela guarda duas faixas paralelas por `probabilityType` (0/1,
-        significado nao confirmado ao vivo) — por enquanto casa so por
-        nome, pega a primeira ocorrencia."""
+    def resolve_claim_probability(self, name: Any, probability_type: Optional[str] = None) -> Optional[int]:
+        """Grau (possivel/provavel/remota), desambiguado por probability_type
+        ("Success"/"Loss") quando informado — mesmo grau tem ids diferentes
+        em cada faixa. Sem probability_type, casa so por nome (primeira
+        ocorrencia, compat com chamadas antigas)."""
         key = _normalize(name)
         if not key:
             return None
@@ -241,7 +246,18 @@ class FieldResolver:
             data = self.client.get_json("litigationclaimratingprobability")
             rows = data.get("value", data) if isinstance(data, dict) else data
             self._cache["litigationclaimratingprobability"] = rows if isinstance(rows, list) else []
-        for row in self._cache["litigationclaimratingprobability"]:
-            if _normalize(row.get("description")) == key:
-                return row.get("id")
-        return None
+
+        candidatos = [
+            row for row in self._cache["litigationclaimratingprobability"]
+            if _normalize(row.get("description")) == key
+        ]
+        if not candidatos:
+            return None
+
+        if probability_type is not None:
+            tipo_esperado = self._PROBABILITY_TYPE_MAP.get(probability_type)
+            for row in candidatos:
+                if row.get("probabilityType") == tipo_esperado:
+                    return row.get("id")
+
+        return candidatos[0].get("id")

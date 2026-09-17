@@ -133,6 +133,23 @@ def test_resolve_claim_type_filters_by_nature_when_name_repeats():
     assert client.params_calls[0] == {"$expand": "linksNature"}
 
 
+def test_resolve_claim_probability_disambiguates_by_probability_type():
+    """/litigationclaimratingprobability tem duas faixas paralelas de id
+    por probabilityType (0/1) — confirmado ao vivo via PATCH em Lawsuits:
+    id da faixa errada da 400 'Probabilidade selecionada nao foi
+    encontrada'. 0 = Success (Exito), 1 = Loss (Perda)."""
+    client = FakeClient({
+        "litigationclaimratingprobability": [
+            {"id": 2, "probabilityType": 0, "description": "Provável"},
+            {"id": 6, "probabilityType": 1, "description": "Provável"},
+        ]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_claim_probability("Provável", "Success") == 2
+    assert r.resolve_claim_probability("Provável", "Loss") == 6
+    assert r.resolve_claim_probability("Provável") == 2
+
+
 def test_resolve_static_only_field_uses_static_map_without_get():
     """risk/resultType/result/resultReason nao tem endpoint GET nenhum
     (confirmado: nao existe path nem schema pra eles na spec oficial) — so

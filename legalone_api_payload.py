@@ -124,7 +124,9 @@ def build_claims(
         if default_rating_id:
             rating["Rating"] = {"id": default_rating_id}
         if hasattr(resolver, "resolve_claim_probability"):
-            prob_id = resolver.resolve_claim_probability(pedido.get("grau", ""))
+            prob_id = resolver.resolve_claim_probability(
+                pedido.get("grau", ""), "Loss" if is_loss else "Success"
+            )
             if prob_id:
                 rating["Probability"] = {"id": prob_id}
         amount = parse_valor_brl(pedido.get("valor"))
@@ -271,9 +273,12 @@ def build_lawsuit_payload(
 
     # Reusa a mesma tabela do pedido (/litigationclaimratingprobability) —
     # confirmado ao vivo, o processo tem seu proprio grau de probabilidade
-    # (possivel/provavel/remota) independente do dos pedidos.
+    # (possivel/provavel/remota) independente do dos pedidos. Mesma faixa
+    # dupla por probabilityType (Success/Loss) do pedido.
     if dados.get("grau_probabilidade") and hasattr(resolver, "resolve_claim_probability"):
-        probability_id = resolver.resolve_claim_probability(dados["grau_probabilidade"])
+        probability_id = resolver.resolve_claim_probability(
+            dados["grau_probabilidade"], "Loss" if probabilidade == "perda" else "Success"
+        )
         if probability_id:
             payload["probability"] = {"id": probability_id}
 

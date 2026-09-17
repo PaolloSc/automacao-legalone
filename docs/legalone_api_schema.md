@@ -223,3 +223,10 @@ contra a API real, nesta ordem de descoberta:
    nem endpoint dedicado para Decisão/Arquivamento — mantém-se a conclusão
    anterior de que Decisão é só PATCH nos campos de resultado já
    implementados.
+10. Ambiguidade do `probabilityType` (0/1) em `/litigationclaimratingprobability`
+    resolvida ao vivo via PATCH em `Lawsuits/{id}`: `probabilityType=0` só é
+    aceito junto com `"probabilityType": "Success"`, `probabilityType=1` só
+    com `"Loss"` (id da faixa errada dá 400 "Probabilidade selecionada não
+    foi encontrada"). Vale tanto para `Lawsuit.probability` quanto para
+    `claimRatings[].Probability` — `resolve_claim_probability` agora recebe
+    esse tipo e desambigua.
