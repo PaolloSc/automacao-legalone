@@ -205,3 +205,21 @@ contra a API real, nesta ordem de descoberta:
    tal na planilha.
 6. `Claim.description` livre e `probabilityType` solto — schema real exige
    `claim.id` (catálogo por natureza) e `claimRatings[]` estruturado.
+
+## Histórico de divergências achadas ao vivo (17/09/2026)
+
+7. `resolve_claim_type` não filtrava por natureza porque `linksNature` não
+   vinha no GET — na verdade vem, só precisa de `$expand=linksNature`
+   explícito na query (confirmado lendo o OpenAPI `(4).json` completo e
+   testando ao vivo). Corrigido: agora desempata pedidos de mesmo nome em
+   naturezas diferentes.
+8. `jurisdictionId` (comarca/Foro) segue fora de escopo, mas o schema
+   completo mostra o caminho: `LitigationJurisdictionModel` tem `justiceId`
+   (Instância) + `stateId` (Estado) como campos próprios, resolvíveis via
+   `$filter` normal em `/litigationjurisdictions` — não é um beco sem
+   saída, só falta o Forms extrair Instância/Estado de forma confiável
+   antes de valer a pena implementar.
+9. Confirmado (schema completo): não existe `DecisionModel`/`ArchivingModel`
+   nem endpoint dedicado para Decisão/Arquivamento — mantém-se a conclusão
+   anterior de que Decisão é só PATCH nos campos de resultado já
+   implementados.

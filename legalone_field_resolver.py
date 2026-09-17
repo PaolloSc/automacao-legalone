@@ -196,22 +196,37 @@ class FieldResolver:
     def resolve_claim_type(self, name: Any, nature_id: Any = None) -> Optional[int]:
         """Pedido nao e texto livre: vem de /litigationclaimtypename, um
         catalogo restrito por natureza (confirmado ao vivo: pedido fora do
-        catalogo da natureza vira erro de validacao). A resposta padrao da
-        API nao devolve o vinculo de natureza por item (`linksNature` nao
-        veio no GET testado ao vivo) — por enquanto so casa por nome; a
-        restricao por natureza ainda nao esta filtrada aqui."""
+        catalogo da natureza vira erro de validacao). O vinculo de natureza
+        (`linksNature`) so vem com `$expand=linksNature` explicito —
+        confirmado ao vivo em 17/09/2026. Com nature_id, desempata entre
+        pedidos de mesmo nome em naturezas diferentes; sem nature_id, casa
+        so por nome (primeira ocorrencia)."""
         key = _normalize(name)
         if not key:
             return None
         if "litigationclaimtypename" not in self._cache:
-            data = self.client.get_json("litigationclaimtypename")
+            data = self.client.get_json("litigationclaimtypename", params={"$expand": "linksNature"})
             rows = data.get("value", data) if isinstance(data, dict) else data
             self._cache["litigationclaimtypename"] = rows if isinstance(rows, list) else []
-        for row in self._cache["litigationclaimtypename"]:
-            if _normalize(row.get("description")) == key:
-                return row.get("id")
-        logger.warning("[RESOLVE] pedido nao encontrado no catalogo: %s", name)
-        return None
+
+        candidatos = [
+            row for row in self._cache["litigationclaimtypename"]
+            if _normalize(row.get("description")) == key
+        ]
+        if not candidatos:
+            logger.warning("[RESOLVE] pedido nao encontrado no catalogo: %s", name)
+            return None
+
+        if nature_id is not None:
+            for row in candidatos:
+                natureza_ids = {
+                    link.get("nature", {}).get("id")
+                    for link in row.get("linksNature") or []
+                }
+                if nature_id in natureza_ids:
+                    return row.get("id")
+
+        return candidatos[0].get("id")
 
     def resolve_claim_probability(self, name: Any) -> Optional[int]:
         """Grau (possivel/provavel/remota) via /litigationclaimratingprobability.

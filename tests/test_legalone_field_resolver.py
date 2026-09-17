@@ -117,6 +117,22 @@ def test_resolve_claim_type_matches_catalog_by_name():
     assert r.resolve_claim_type("Inexistente") is None
 
 
+def test_resolve_claim_type_filters_by_nature_when_name_repeats():
+    """Dois pedidos podem ter o mesmo nome em naturezas diferentes — o
+    filtro por natureza (via linksNature, so' vem com $expand=linksNature
+    — confirmado ao vivo em 17/09/2026) desempata pro id certo."""
+    client = FakeClient({
+        "litigationclaimtypename": [
+            {"id": 42, "description": "Multa", "linksNature": [{"id": 1, "nature": {"id": 6, "description": "Trabalhista"}}]},
+            {"id": 99, "description": "Multa", "linksNature": [{"id": 2, "nature": {"id": 7, "description": "Civel"}}]},
+        ]
+    })
+    r = FieldResolver(client)
+    assert r.resolve_claim_type("Multa", nature_id=7) == 99
+    assert r.resolve_claim_type("Multa", nature_id=6) == 42
+    assert client.params_calls[0] == {"$expand": "linksNature"}
+
+
 def test_resolve_static_only_field_uses_static_map_without_get():
     """risk/resultType/result/resultReason nao tem endpoint GET nenhum
     (confirmado: nao existe path nem schema pra eles na spec oficial) — so
