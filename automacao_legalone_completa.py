@@ -232,6 +232,12 @@ class AutomacaoLegalOne:
 
         self.skip_email = self.config.get('skip_email', False)
         self.monitor_outlook = None
+        # Uma instancia so' de LegalOneApiCadastro pra rodada inteira: o
+        # client (token OAuth) e o FieldResolver (cache de catalogos)
+        # ficam vivos entre processos, em vez de recriar tudo a cada um
+        # (token novo + GETs de catalogo repetidos), o que multiplicava
+        # o consumo de cota da API por ~2,3x sem necessidade.
+        self._cad_api = None
 
         if not self.skip_email:
             self.email_mode = self._resolver_modo_email(self.config.get('outlook'))
@@ -525,6 +531,21 @@ class AutomacaoLegalOne:
             )
             dados_processo.setdefault('_qa_warnings', []).append(aviso)
             logger.warning(f"[QA] ⚠ {aviso}")
+
+    def _get_cad_api(self):
+        """Instancia (uma vez so') o cadastro via API LegalOne. Reaproveitado
+        entre processos: o token OAuth (valido ~1h) e os catalogos de
+        sistema (natureza, status, tipo de acao, etc.) ficam em cache no
+        client/resolver, em vez de serem buscados de novo a cada processo."""
+        if self._cad_api is None:
+            from config_automacao import LEGALONE_API_CONFIG as _api_cfg
+            from legalone_api_cadastro import LegalOneApiCadastro
+
+            self._cad_api = LegalOneApiCadastro(
+                default_status_id=_id_opcional(_api_cfg.get("default_status_id")),
+                default_office_id=_id_opcional(_api_cfg.get("default_office_id")),
+            )
+        return self._cad_api
 
     def _destinatarios_erro(self) -> list[str]:
         bruto = (
@@ -979,14 +1000,7 @@ class AutomacaoLegalOne:
             # operacoes sobre processo existente: por aqui virariam cadastro
             # novo, ignorando o tipo que o Forms informou.
             if tipo_tarefa in ("GENERICO", "CADASTRO_INICIAL") and escolher_cadastro() == "api":
-                from config_automacao import LEGALONE_API_CONFIG as _api_cfg
-                from legalone_api_cadastro import LegalOneApiCadastro
-
-                cad_api = LegalOneApiCadastro(
-                    default_status_id=_id_opcional(_api_cfg.get("default_status_id")),
-                    default_office_id=_id_opcional(_api_cfg.get("default_office_id")),
-                )
-                resultado_api = cad_api.cadastrar_processo(dados_processo)
+                resultado_api = self._get_cad_api().cadastrar_processo(dados_processo)
                 if resultado_api["sucesso"]:
                     logger.info("[API] Cadastro OK id=%s", resultado_api["id"])
                     dados_processo["legalone_api_id"] = resultado_api["id"]

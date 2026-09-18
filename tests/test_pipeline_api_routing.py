@@ -1,4 +1,4 @@
-from automacao_legalone_completa import escolher_cadastro
+from automacao_legalone_completa import AutomacaoLegalOne, escolher_cadastro
 
 
 def test_escolhe_api_quando_flag_ligada(monkeypatch):
@@ -17,6 +17,30 @@ def test_escolhe_api_quando_flag_ligada(monkeypatch):
         raising=False,
     )
     assert escolher_cadastro() == "api"
+
+
+def test_get_cad_api_reusa_mesma_instancia_entre_processos(monkeypatch):
+    """Reaproveitar o client/resolver entre processos evita pegar token
+    OAuth novo e re-buscar catalogos de sistema a cada cadastro — sem
+    isso, o consumo de cota da API sobe ~2,3x sem necessidade."""
+    monkeypatch.setattr(
+        "config_automacao.LEGALONE_API_CONFIG",
+        {
+            "use_api": True,
+            "client_id": "x",
+            "client_secret": "y",
+            "token_url": "u",
+            "base_url": "b",
+            "default_status_id": "1",
+            "default_office_id": "1",
+            "timeout": 30,
+        },
+        raising=False,
+    )
+    auto = AutomacaoLegalOne(config={"skip_email": True})
+    primeira = auto._get_cad_api()
+    segunda = auto._get_cad_api()
+    assert primeira is segunda
 
 
 def test_escolhe_browser_quando_flag_desligada(monkeypatch):
