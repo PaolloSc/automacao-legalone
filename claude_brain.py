@@ -72,6 +72,108 @@ except ImportError:
     ClassificacaoProcesso = None  # langchain/pydantic nao instalado — usa o parse legado
 
 
+# ---- Portao Laya (github.com/NandhaKishorM/laya) ----
+# Classificador local, 1 forward pass, sem gerar texto. Nao e' um substituto do
+# Claude: serve como portao de alta precisao — so' responde quando esta confiante,
+# e no resto cai no Claude. Opcional: sem `pip install laya`, vai direto pro Claude.
+#
+# Medido em 23/09/2026 sobre 32 processos reais (gabarito = tipo_cadastro do Forms):
+# com confianca >=0.6 decidiu 8 casos e acertou os 8 — e 7 deles eram classes que
+# "chutar CADASTRO_INICIAL" erraria. Acuracia bruta (13/32) e' irrelevante aqui,
+# porque so' agimos acima do limite.
+LAYA_MIN_CONFIANCA = float(os.getenv("LAYA_MIN_CONFIANCA", "0.6"))
+
+# Whitelist obrigatoria: `dados_processo` carrega `perguntas_forms`, que embute a
+# resposta literal do Forms (vazaria o gabarito) e sozinho estoura o contexto do
+# modelo. So' passam campos com sinal real sobre a etapa do processo.
+_LAYA_CAMPOS = ("fase", "instancia", "procedimento", "tipo_acao", "data_distribuicao",
+                "valor_causa", "probabilidade", "grau_probabilidade", "risco",
+                "contingencia", "objetos", "pedidos", "descricao_pedidos")
+
+# Instrucoes em ingles citando as chaves do estado entre crases — e' o formato dos
+# presets do laya, e cobriu mais casos que a versao em portugues com a mesma precisao.
+_LAYA_PERGUNTAS = {
+    "tipo": {
+        "type": "choice",
+        "instructions": "What stage is the lawsuit in, given `fase`, `instancia` and `pedidos`?",
+        "criteria": {
+            "CADASTRO_INICIAL": "a new lawsuit, not yet registered, recently filed, trial phase",
+            "RECURSO": "judgment was issued and a party appealed; appellate phase, second instance",
+            "DECISAO": "a judgment or appellate decision was issued, there is a result to record",
+            "ARQUIVAMENTO": "case closed, archived, final and unappealable",
+        },
+    },
+}
+# ponytail: sem ATUALIZACAO — o schema do Claude tem esse 5o tipo, mas ele nao
+# apareceu em nenhum dos 32 casos medidos, entao nao ha como escrever um criterio
+# honesto pra ele. Teto: se um processo de atualizacao chegar, o Laya nao tem o
+# rotulo e pode responder outra coisa. Adicionar quando aparecer no log real.
+_laya_router = None  # None = ainda nao tentou; False = indisponivel
+
+
+def preaquecer_laya() -> bool:
+    """Carrega o modelo fora do laco de processamento.
+
+    Sem isso, o primeiro processo do dia paga ~57 s de carga dentro do fluxo de
+    e-mail. Devolve True se o portao esta pronto. Seguro chamar varias vezes.
+    """
+    _classificar_com_laya({"fase": "Conhecimento"})
+    return bool(_laya_router)
+
+
+def _classificar_com_laya(dados_processo: dict) -> Optional[dict]:
+    """Classifica o tipo de tarefa via Laya.
+
+    Devolve None — e o chamador cai no Claude — quando o laya nao esta instalado,
+    a predicao falha, nao ha campo de sinal, o rotulo e' desconhecido, ou a
+    confianca fica abaixo de LAYA_MIN_CONFIANCA.
+    """
+    global _laya_router
+    if _laya_router is None:
+        try:
+            from laya import Router
+            _laya_router = Router()
+        except Exception as e:
+            logger.info(f"[LAYA] Indisponivel, usando Claude: {e}")
+            _laya_router = False
+    if not _laya_router:
+        return None
+
+    estado = {c: str(dados_processo[c])[:300] for c in _LAYA_CAMPOS if dados_processo.get(c)}
+    if not estado:
+        return None
+
+    try:
+        # model fixo: sem isso o Router manda texto PT sem acento pro checkpoint
+        # 'english', que a doc do pacote mede ~21 pontos pior em nao-ingles.
+        resposta = _laya_router.predict(estado, _LAYA_PERGUNTAS, model="multilingual")
+        tipo = resposta["answers"]["tipo"]
+        escolha, confianca = tipo["choice"], float(tipo["confidence"])
+    except Exception as e:
+        logger.warning(f"[LAYA] Erro na predicao, usando Claude: {e}")
+        return None
+
+    if escolha not in _LAYA_PERGUNTAS["tipo"]["criteria"]:
+        logger.warning(f"[LAYA] Rotulo fora do vocabulario ({escolha!r}), usando Claude")
+        return None
+    if confianca < LAYA_MIN_CONFIANCA:
+        logger.info(f"[LAYA] Confianca {confianca:.0%} < {LAYA_MIN_CONFIANCA:.0%}, usando Claude")
+        return None
+
+    logger.info(f"[LAYA] {escolha} (confianca {confianca:.0%}) — Claude dispensado")
+    return {
+        "tipo_tarefa": escolha,
+        # Laya so' classifica a etapa. Prioridade/campos faltando/recomendacoes sao
+        # exclusivos do Claude e hoje so' alimentam log — por isso o portao pode
+        # devolver os defaults sem perder nada a jusante.
+        "prioridade": "MEDIA",
+        "classificacao": f"Laya (local): {escolha}",
+        "campos_obrigatorios_faltando": [],
+        "recomendacoes": [],
+        "confianca": confianca,
+    }
+
+
 def _find_auth_file() -> Optional[Path]:
     """Encontra auth.json existente."""
     for p in _AUTH_PATHS:
@@ -484,6 +586,9 @@ class ClaudeBrain:
         return None
 
     def classificar_processo(self, dados_processo: dict) -> dict:
+        laya = _classificar_com_laya(dados_processo)
+        if laya is not None:
+            return laya
         if ClassificacaoProcesso is not None:
             try:
                 modelo = self._chat_model_langchain()

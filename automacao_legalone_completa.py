@@ -68,7 +68,7 @@ except Exception as _civel_err:
     forms_mapping_civel = None
 
 try:
-    from claude_brain import ClaudeBrain
+    from claude_brain import ClaudeBrain, preaquecer_laya
     CLAUDE_BRAIN_DISPONIVEL = True
 except Exception as _brain_err:
     CLAUDE_BRAIN_DISPONIVEL = False
@@ -319,6 +319,10 @@ class AutomacaoLegalOne:
             try:
                 self.brain = ClaudeBrain()
                 logger.info(f"{formatter.SYMBOLS['star']} Claude Brain ativo — IA como cérebro da automação")
+                # Carrega o Laya aqui, fora do laço: senão o primeiro processo do dia
+                # pagaria ~57 s de carga do modelo no meio do fluxo de e-mail.
+                if preaquecer_laya():
+                    logger.info("[LAYA] Portão local pronto — dispensa o Claude quando confiante")
             except Exception as e:
                 logger.warning(f"[BRAIN] Claude Brain indisponível: {e}")
         
