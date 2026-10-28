@@ -1,0 +1,173 @@
+"""Cadastro inicial pelo form interno da tela (legalone_http_cadastro)."""
+import pytest
+
+import legalone_api_payload
+import legalone_http_cadastro as h
+
+ROW_BQI = {"Id": 7, "Value": "Hon - 0000001/001", "Pasta": "Hon - 0000001/001",
+           "ContratanteId": 139, "ContratanteText": "BQI Imoveis LTDA"}
+ROW_PRO_BONO = {"Id": 92, "Value": "Hon - 0000080/001", "Pasta": "Hon - 0000080/001",
+                "ContratanteId": 1559, "ContratanteText": "Pro bono"}
+PAYLOAD = {
+    "identifierNumber": "0000123-95.2026.4.01.9999", "title": "[TESTE] x", "natureId": 7,
+    "actionTypeId": 15, "statusId": 1, "responsibleOfficeId": 1, "originOfficeId": 1,
+    "participants": [
+        {"contactId": 139, "type": "Customer", "positionId": 21},
+        {"contactId": 4426, "type": "OtherParty", "positionId": 20},
+        {"contactId": 40, "type": "PersonInCharge", "positionId": 6}],
+    "MonetaryAmountType": "Determined", "monetaryAmount": {"value": 10.0},
+}
+DADOS = {"cnj": PAYLOAD["identifierNumber"], "natureza": "Tributária", "cliente": "BQI Imoveis LTDA",
+         "contrario": "União Federal", "contrato_honorarios": "Hon - 0000001/001"}
+
+
+class Resp:
+    def __init__(self, json=None, text="", status=200):
+        self._json, self._text, self.status, self.ok = json, text, status, status < 400
+
+    def json(self):
+        return self._json
+
+    def text(self):
+        return self._text
+
+
+class Request:
+    def __init__(self, rows, html=""):
+        self.rows, self.html, self.posts = rows, html, []
+
+    def get(self, url, params=None):
+        return Resp({"Rows": self.rows})
+
+    def post(self, url, data=None, headers=None):
+        self.posts.append(data)
+        return Resp(text=self.html)
+
+
+class Page:
+    def __init__(self, rows, html="", faltou=None):
+        self.context = type("C", (), {})()
+        self.context.request = Request(rows, html)
+        self.faltou, self.preenchido = faltou or [], None
+
+    def goto(self, *a, **k):
+        pass
+
+    def wait_for_selector(self, *a, **k):
+        pass
+
+    def evaluate(self, js, arg=None):
+        if arg is not None:
+            self.preenchido = arg
+            return self.faltou
+        return "NumeroCNJ=x"
+
+
+class Client:
+    def __init__(self, buscas, patch_status=200):
+        self.buscas, self.patch_status, self.patches = list(buscas), patch_status, []
+
+    def get_json(self, path, params=None):
+        return {"value": self.buscas.pop(0)}
+
+    def patch_json(self, path, payload):
+        self.patches.append((path, payload))
+        return self.patch_status, {}
+
+
+class CadApi:
+    resolver = default_status_id = default_office_id = None
+
+    def __init__(self, client):
+        self.client = client
+
+    def _extrair_pedidos(self, dados):
+        return []
+
+
+@pytest.fixture(autouse=True)
+def payload_fixo(monkeypatch):
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: dict(PAYLOAD))
+
+
+def test_contrato_de_outro_contratante_bloqueia():
+    with pytest.raises(h.CadastroBloqueado, match="Pro bono"):
+        h.escolher_contrato([ROW_PRO_BONO], "Hon - 0000080/001", 139)
+
+
+def test_contrato_inexistente_bloqueia():
+    with pytest.raises(h.CadastroBloqueado, match="nao encontrado"):
+        h.escolher_contrato([ROW_BQI], "Hon - 0000999/001", 139)
+
+
+def test_contrato_do_cliente_casa_pelo_numero_exato():
+    assert h.escolher_contrato([ROW_PRO_BONO, ROW_BQI], "hon - 0000001/001", 139) is ROW_BQI
+
+
+def test_montar_campos_usa_ids_do_payload_e_area_da_natureza():
+    campos, area = h.montar_campos(DADOS, PAYLOAD, ROW_BQI)
+    assert area == 15
+    assert campos["Cliente.EnvolvidoId"] == "139" and campos["Cliente.PosicaoEnvolvidoId"] == "21"
+    assert campos["Contrario.EnvolvidoId"] == "4426"
+    assert campos["Responsavel.EnvolvidoId"] == "40"
+    assert campos["NegociacaoContratoHonorarioId"] == "7"  # id da tela, nao da API
+    assert campos["NaturezaId"] == "7" and campos["TipoAcaoId"] == "15"
+
+
+def test_natureza_sem_centro_de_custo_nao_adivinha():
+    with pytest.raises(ValueError):
+        h.montar_campos({**DADOS, "natureza": "Penal"}, PAYLOAD, ROW_BQI)
+
+
+def test_erros_da_resposta():
+    html = '<span class="field-validation-error" data-x>Campo &quot;Cliente&quot; obrigat&#243;rio</span>'
+    assert h.erros_da_resposta(html) == ['Campo "Cliente" obrigatório']
+
+
+def test_processo_ja_existente_nao_posta_e_cai_no_robo():
+    page = Page([ROW_BQI])
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(Client([[{"id": 1}]])))
+    assert not r["sucesso"] and not r.get("bloqueado") and page.context.request.posts == []
+
+
+def test_contrato_de_outro_cliente_bloqueia_sem_postar():
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, {**DADOS, "contrato_honorarios": "Hon - 0000080/001"},
+                                  CadApi(Client([[]])))
+    assert r["bloqueado"] and "Pro bono" in r["erro"] and page.context.request.posts == []
+
+
+def test_cria_confirma_pela_api_e_completa_com_patch():
+    page, client = Page([ROW_BQI]), Client([[], [{"id": 9141, "folder": "Proc - 0007438"}]])
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(client))
+    assert r == {"sucesso": True, "id": 9141, "erro": None, "pasta": "Proc - 0007438"}
+    assert client.patches == [("Lawsuits/9141", {"MonetaryAmountType": "Determined",
+                                                 "monetaryAmount": {"value": 10.0}})]
+    assert page.preenchido["area"] == "15"
+
+
+def test_resposta_200_sem_processo_criado_e_falha():
+    html = '<div class="validation-summary-errors"><ul><li>Pasta duplicada</li></ul></div>'
+    r = h.cadastrar_processo_http(Page([ROW_BQI], html), DADOS, CadApi(Client([[], []])))
+    assert not r["sucesso"] and "Pasta duplicada" in r["erro"]
+
+
+def test_form_mudou_nao_posta():
+    page = Page([ROW_BQI], faltou=["NegociacaoContratoHonorarioId"])
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(Client([[]])))
+    assert not r["sucesso"] and "NegociacaoContratoHonorarioId" in r["erro"]
+    assert page.context.request.posts == []
+
+
+def test_patch_falho_vira_aviso_sem_desfazer_cadastro():
+    client = Client([[], [{"id": 5, "folder": "P"}]], patch_status=400)
+    r = h.cadastrar_processo_http(Page([ROW_BQI]), DADOS, CadApi(client))
+    assert r["sucesso"] and "PATCH" in r["aviso"]
+
+
+def test_escolher_cadastro_http_pela_flag(monkeypatch):
+    from automacao_legalone_completa import escolher_cadastro
+    monkeypatch.setenv("LEGALONE_CADASTRO_HTTP", "1")
+    assert escolher_cadastro() == "http"
+    monkeypatch.delenv("LEGALONE_CADASTRO_HTTP")
+    assert escolher_cadastro() in ("api", "browser")

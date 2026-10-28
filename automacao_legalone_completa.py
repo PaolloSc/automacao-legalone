@@ -87,7 +87,10 @@ logger, formatter = setup_logging(
 
 
 def escolher_cadastro() -> str:
-    """Decide o backend de cadastro: 'api' se a flag estiver ligada, senao 'browser'."""
+    """Decide o backend de cadastro: 'http' (form interno da tela, flag
+    LEGALONE_CADASTRO_HTTP), 'api' se a flag da API estiver ligada, senao 'browser'."""
+    if os.getenv("LEGALONE_CADASTRO_HTTP", "").strip().lower() in ("1", "true", "sim"):
+        return "http"
     from config_automacao import LEGALONE_API_CONFIG
     return "api" if LEGALONE_API_CONFIG.get("use_api") else "browser"
 
@@ -1021,7 +1024,33 @@ class AutomacaoLegalOne:
             # A API so sabe criar processo. Decisao/recurso/arquivamento sao
             # operacoes sobre processo existente: por aqui virariam cadastro
             # novo, ignorando o tipo que o Forms informou.
-            if tipo_tarefa in ("GENERICO", "CADASTRO_INICIAL") and escolher_cadastro() == "api":
+            modo_cadastro = (escolher_cadastro()
+                             if tipo_tarefa in ("GENERICO", "CADASTRO_INICIAL") else "browser")
+            # A API oficial nao cria processo neste tenant (contrato de honorario
+            # obrigatorio sem campo no LawsuitModel): o form interno da tela cria.
+            if modo_cadastro == "http" and self.legalone.garantir_sessao_ativa():
+                from legalone_http_cadastro import cadastrar_processo_http
+                resultado_http = cadastrar_processo_http(
+                    self.legalone.page, dados_processo, self._get_cad_api())
+                if resultado_http["sucesso"]:
+                    logger.info("[HTTP] Cadastro OK id=%s", resultado_http["id"])
+                    dados_processo["legalone_api_id"] = resultado_http["id"]
+                    dados_processo["numero_pasta"] = resultado_http.get("pasta") or dados_processo.get("numero_pasta")
+                    # O robo nao rodou: nao herdar "ja cadastrado" do processo anterior.
+                    self.legalone._ja_cadastrado_nada_a_fazer = False
+                    if resultado_http.get("aviso"):
+                        dados_processo.setdefault('_qa_warnings', []).append(resultado_http["aviso"])
+                    sucesso = True
+                elif resultado_http.get("bloqueado"):
+                    self.stats['erros'] += 1
+                    logger.error(f"\n[ERRO] {resultado_http['erro']}")
+                    self.salvar_log_erro(email_data, {
+                        **dados_processo, 'motivo_falha_legalone': resultado_http["erro"]})
+                    return
+                else:
+                    logger.error("[HTTP] Cadastro falhou: %s - fazendo fallback para navegador.",
+                                 resultado_http["erro"])
+            if modo_cadastro == "api":
                 resultado_api = self._get_cad_api().cadastrar_processo(dados_processo)
                 if resultado_api["sucesso"]:
                     logger.info("[API] Cadastro OK id=%s", resultado_api["id"])
