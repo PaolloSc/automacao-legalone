@@ -25,8 +25,10 @@ CREATE_URL = BASE + "/processos/processos/create"
 EDIT_URL = BASE + "/processos/Processos/Edit"
 LOOKUP_CONTRATO = BASE + "/contratos/Negociacoes/LookupNegociacoesGrid"
 
-# Centro de custo (Areas[...].AreaId) acompanha a natureza (spike 23/10).
-AREA_POR_NATUREZA = {"tributaria": 15, "trabalhista": 12, "civel": 6}
+# Centro de custo (Areas[...].AreaId) acompanha a natureza (spike 23/10). A
+# natureza e texto livre do Copilot ("Tributário", "Reclamacao Trabalhista",
+# "Civel"), por isso casa por radical. Outra natureza = robo (nao adivinhar).
+AREA_POR_NATUREZA = {"tribut": 15, "trabalh": 12, "civ": 6}
 
 # Campos personalizados obrigatorios do tenant, "Sim" nos dois.
 CUSTOM_FIELDS_FORM = {
@@ -86,7 +88,8 @@ def escolher_contrato(rows: list[dict], contrato: str, cliente_id) -> dict:
 
 def montar_campos(dados: dict, payload: dict, contrato_row: dict) -> tuple[dict, int]:
     """Campos do form que sobrescrevem os defaults da tela + id da area."""
-    area = AREA_POR_NATUREZA.get(_norm(dados.get("natureza")).replace(" ", ""))
+    natureza = _norm(dados.get("natureza"))
+    area = next((a for radical, a in AREA_POR_NATUREZA.items() if radical in natureza), None)
     if not area:
         raise ValueError(f"Natureza sem centro de custo conhecido: {dados.get('natureza')!r}")
     cli, con, resp = (_participante(payload, t) for t in ("Customer", "OtherParty", "PersonInCharge"))
@@ -129,7 +132,10 @@ def erros_da_resposta(html: str) -> list[str]:
 
 def buscar_processo(client, cnj: str) -> dict:
     j = client.get_json("Lawsuits", {"$filter": f"identifierNumber eq '{cnj}'", "$select": "id,folder"})
-    vals = (j or {}).get("value") or []
+    if "value" not in (j or {}):
+        # get_json devolve {} em qualquer erro: sem conferir, nao posta (evita duplicar).
+        raise RuntimeError("API indisponivel para conferir o CNJ")
+    vals = j["value"] or []
     return vals[0] if vals else {}
 
 

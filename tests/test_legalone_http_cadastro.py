@@ -68,7 +68,8 @@ class Client:
         self.buscas, self.patch_status, self.patches = list(buscas), patch_status, []
 
     def get_json(self, path, params=None):
-        return {"value": self.buscas.pop(0)}
+        b = self.buscas.pop(0)
+        return b if isinstance(b, dict) else {"value": b}
 
     def patch_json(self, path, payload):
         self.patches.append((path, payload))
@@ -171,3 +172,14 @@ def test_escolher_cadastro_http_pela_flag(monkeypatch):
     assert escolher_cadastro() == "http"
     monkeypatch.delenv("LEGALONE_CADASTRO_HTTP")
     assert escolher_cadastro() in ("api", "browser")
+
+
+@pytest.mark.parametrize("natureza,area", [("Tributário", 15), ("Reclamacao Trabalhista", 12), ("Civel", 6)])
+def test_natureza_texto_livre_do_copilot(natureza, area):
+    assert h.montar_campos({**DADOS, "natureza": natureza}, PAYLOAD, ROW_BQI)[1] == area
+
+
+def test_api_fora_do_ar_nao_posta_as_cegas():
+    page = Page([ROW_BQI])
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(Client([{}])))
+    assert not r["sucesso"] and "indisponivel" in r["erro"] and page.context.request.posts == []
