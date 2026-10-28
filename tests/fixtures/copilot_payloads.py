@@ -16,6 +16,7 @@ LIVIA_ITAU_LIMPO = {
     "tipo_cadastro": "Cadastro Inicial",
     "cnj": "0000283-33.2024.5.08.0002",
     "cliente": "LIVIA MILENA SOUZA MOREIRA",
+    "contrato_honorarios": "Hon - 0000001/001",
     "contrario": "ITAU UNIBANCO S/A",
     "natureza": "Trabalhista",
     "instancia": "1a",

@@ -92,6 +92,14 @@ def test_processar_email_todos_os_tipos_sem_crash(monkeypatch):
         assert bot.legalone.chamadas[0]["cnj"] == payload["cnj"]
 
 
+def test_cadastro_inicial_sem_contrato_de_honorarios_nao_cadastra(monkeypatch):
+    bot = _montar_automacao_fake(monkeypatch)
+    payload = {k: v for k, v in PAYLOADS["CADASTRO INICIAL"].items() if k != "contrato_honorarios"}
+    bot.processar_email(email_data_copilot(payload))
+    assert bot.stats["processos_cadastrados"] == 0
+    assert bot.legalone.chamadas == []
+
+
 def test_forms_use_api_sem_resposta_nova_nao_crasha(monkeypatch):
     """Regressao do finding de review: extrair_ultima_resposta_via_api() pode
     devolver None no caminho NORMAL (nada novo, nao so' em erro) — o antigo

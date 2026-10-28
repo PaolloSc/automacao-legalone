@@ -476,6 +476,13 @@ class AutomacaoLegalOne:
     def _consultar_receita_cached(num: str):
         return requests.get(f"https://brasilapi.com.br/api/cnpj/v1/{num}", timeout=15)
 
+    @staticmethod
+    def _falta_contrato_honorarios(dados_processo: dict, tipo_tarefa: str) -> bool:
+        if tipo_tarefa not in ("GENERICO", "CADASTRO_INICIAL"):
+            return False
+        valor = dados_processo.get('negociacao_contrato') or dados_processo.get('contrato_honorarios')
+        return not str(valor or '').strip()
+
     def _validar_cnpjs(self, dados_processo: dict) -> None:
         """CNPJ inválido/placeholder vira warning no QA e no email de conferência (não aborta)."""
         vistos = set()
@@ -985,6 +992,17 @@ class AutomacaoLegalOne:
             if classificacao_ia:
                 dados_processo['classificacao_ia'] = classificacao_ia
             # -------------------------------------
+
+            # Contrato de honorario e' obrigatorio no cadastro inicial (regra do
+            # escritorio, 28/10/2026): sem ele nao cadastra — nada de chutar
+            # 'Pro Bono' ou aceitar a auto-sugestao do LegalOne.
+            if self._falta_contrato_honorarios(dados_processo, tipo_tarefa):
+                self.stats['erros'] += 1
+                motivo = ("Contrato de honorários não informado no Forms — obrigatório "
+                          "no cadastro inicial. Informe o contrato do cliente e reenvie.")
+                logger.error(f"\n[ERRO] {motivo}")
+                self.salvar_log_erro(email_data, {**dados_processo, 'motivo_falha_legalone': motivo})
+                return
 
             # Modo manual: pede confirmação
             if not self.config['modo_automatico']:

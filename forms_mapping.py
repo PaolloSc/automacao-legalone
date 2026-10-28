@@ -15,7 +15,7 @@ Status atual:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from typing import Any, Iterable
 import re
 import unicodedata
@@ -667,7 +667,11 @@ ARQUIVAMENTO_SIMPLES_FIELDS = (
 
 
 MAPEAMENTO_POR_TIPO = {
-    "CADASTRO INICIAL": COMMON_FIELDS + CADASTRO_INICIAL_FIELDS,
+    # contrato de honorario: obrigatorio so no cadastro inicial (28/10/2026)
+    "CADASTRO INICIAL": tuple(
+        replace(c, obrigatorio=True) if c.campo == "contrato_honorarios" else c
+        for c in COMMON_FIELDS
+    ) + CADASTRO_INICIAL_FIELDS,
     "DECISOES": COMMON_FIELDS + DECISOES_FIELDS,
     "RECURSO": COMMON_FIELDS + RECURSO_FIELDS,
     "ARQUIVAMENTO COMPLETO": COMMON_FIELDS + ARQUIVAMENTO_COMPLETO_FIELDS,
