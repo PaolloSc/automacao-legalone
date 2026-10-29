@@ -106,3 +106,12 @@ class FormsApiCliente:
             if isinstance(crua, str):
                 resp["answers"] = json.loads(crua) if crua else []
         return respostas
+
+
+def sessao_forms_valida(state_file: str, form_id: str, tenant_id: str, user_id: str) -> bool:
+    """True se os cookies de state_file ainda abrem o formulario na formapi."""
+    try:
+        FormsApiCliente(state_file, tenant_id, user_id).definicao_formulario(form_id)
+        return True
+    except (SessaoFormsExpirada, FileNotFoundError):
+        return False

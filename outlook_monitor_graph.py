@@ -140,6 +140,7 @@ class OutlookMonitorGraph:
         patterns = [
             r"https://forms\.office\.com/[^\s<>\"]+",
             r"https://forms\.microsoft\.com/[^\s<>\"]+",
+            r"https://forms\.cloud\.microsoft/[^\s<>\"]+",
         ]
         for pattern in patterns:
             match = re.search(pattern, corpo_email)
@@ -150,6 +151,32 @@ class OutlookMonitorGraph:
                 return url
         logger.warning("[AVISO] Nenhum link do Forms encontrado no email")
         return None
+
+    @staticmethod
+    def _sessao_forms_ok(link: str, cache: dict) -> bool:
+        """Confere a sessao do Forms ANTES de marcar o e-mail como lido.
+
+        Sem isso o robo marcava lido, gravava no estado e so' entao o extrator
+        batia no login (29/10/2026: 63 e-mails perdidos assim). Qualquer erro
+        conta como sessao ruim: o e-mail fica nao lido e volta no proximo ciclo.
+        """
+        m = re.search(r"(?:FormId=|[?&]id=)([^&#\"]+)", link)
+        if not m:
+            return True  # sem form id nao ha' como conferir; segue o fluxo antigo
+        form_id = m.group(1)
+        if form_id not in cache:
+            from forms_api_cliente import sessao_forms_valida
+            try:
+                cache[form_id] = sessao_forms_valida(
+                    "browser_data/state.json",  # mesmo default do FormsExtractor
+                    form_id,
+                    os.getenv("FORMS_API_TENANT_ID", "b3308b02-3160-463b-8b8c-cb0f556f4e77"),
+                    os.getenv("FORMS_API_USER_ID", "5fd503f6-bf9f-4c2c-b305-a33259dc8147"),
+                )
+            except Exception as e:
+                logger.warning(f"[FORMS] Nao consegui conferir a sessao do Forms: {e}")
+                cache[form_id] = False
+        return cache[form_id]
 
     @staticmethod
     def extrair_respondente(corpo_email: str) -> str | None:
@@ -232,6 +259,7 @@ class OutlookMonitorGraph:
 
         mensagens = resp.json().get("value", [])
         emails_encontrados = []
+        sessao_forms: dict = {}
 
         for msg in mensagens:
             msg_id = msg["id"]
@@ -323,6 +351,12 @@ class OutlookMonitorGraph:
                 }
 
                 if dados["forms_link"]:
+                    if not self._sessao_forms_ok(dados["forms_link"], sessao_forms):
+                        logger.error(
+                            "[FORMS] Sessao Microsoft ausente/expirada — e-mail fica NAO lido "
+                            f"ate renovar browser_data/state.json: {subject}"
+                        )
+                        continue
                     emails_encontrados.append(dados)
                     self.emails_processados.add(chave)
 

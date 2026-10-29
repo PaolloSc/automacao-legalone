@@ -69,6 +69,13 @@ except ImportError:
     FORMS_API_DISPONIVEL = False
 
 
+FORMS_HOSTS = ("forms.office.com", "forms.cloud.microsoft")
+
+
+def url_forms_logada(url: str) -> bool:
+    return any(h in url for h in FORMS_HOSTS) and "login" not in url.lower()
+
+
 class FormsExtractor:
     """Extrai dados de respostas do Microsoft Forms"""
 
@@ -714,7 +721,8 @@ class FormsExtractor:
             for i in range(60):
                 await asyncio.sleep(5)
                 current_url = page.url
-                if "forms.office.com" in current_url and "login" not in current_url.lower():
+                # o Forms agora redireciona forms.office.com -> forms.cloud.microsoft
+                if url_forms_logada(current_url):
                     logger.info("[OK] Login realizado com sucesso!")
                     await asyncio.sleep(3)
                     await self._context.storage_state(path=self.state_file)
