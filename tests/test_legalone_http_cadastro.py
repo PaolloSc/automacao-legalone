@@ -110,6 +110,7 @@ def test_montar_campos_usa_ids_do_payload_e_area_da_natureza():
     assert area == 15
     assert campos["Cliente.EnvolvidoId"] == "139" and campos["Cliente.PosicaoEnvolvidoId"] == "21"
     assert campos["Contrario.EnvolvidoId"] == "4426"
+    assert "Contrario.PosicaoEnvolvidoId" not in campos  # nao existe no form
     assert campos["Responsavel.EnvolvidoId"] == "40"
     assert campos["NegociacaoContratoHonorarioId"] == "7"  # id da tela, nao da API
     assert campos["NaturezaId"] == "7" and campos["TipoAcaoId"] == "15"

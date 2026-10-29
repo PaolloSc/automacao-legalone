@@ -106,8 +106,7 @@ def montar_campos(dados: dict, payload: dict, contrato_row: dict) -> tuple[dict,
         "NegociacaoContratoHonorarioText": contrato_row["Value"],
         **CUSTOM_FIELDS_FORM,
     }
-    if con.get("positionId"):
-        campos["Contrario.PosicaoEnvolvidoId"] = con["positionId"]
+    # O form nao tem posicao do contrario (so cliente e responsavel), conferido ao vivo 29/10.
     if resp.get("contactId"):
         campos["Responsavel.EnvolvidoId"] = resp["contactId"]
         if resp.get("positionId"):
