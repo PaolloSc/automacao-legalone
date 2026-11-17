@@ -54,6 +54,17 @@ PATCH_EXTRAS = (
 # Conferidos depois do PATCH (valores simples, comparaveis 1 a 1).
 CONFERIR = ("title", "actionTypeId")
 
+# Contrario sem cadastro e criado pela API oficial (POST /individuals ou
+# /companies; testado ao vivo 17/11/2026), nao pelo robo. A API exige CPF/CNPJ
+# OU uma justificativa (`reason`). Sem documento, decide PJ pelo nome.
+MOTIVO_SEM_DOCUMENTO = "CPF/CNPJ nao informado no Forms - cadastro automatico"
+_MARCA_PJ = re.compile(
+    r"\b(ltda|eireli|epp|banco|cia|companhia|uniao|fazenda|municipio|prefeitura|"
+    r"instituto|fundacao|associacao|cooperativa|ministerio|caixa|condominio|sindicato|"
+    r"inss|estado de|distrito federal|empresa|comercio|industria|servicos)\b")
+# "S.A." / "S/A" / "SA" no texto ORIGINAL e em maiuscula: "Sá" (sobrenome) nao casa.
+_SA = re.compile(r"\bS\s?[./]?\s?A\.?(?=[\s,)]|$)")
+
 JS_FILL = """(v) => {
   const t = document.querySelector('#tipo-relacionamento-processo-judicial'); if (t) t.checked = true;
   const faltou = [];
@@ -156,6 +167,48 @@ def completar_pela_api(client, novo_id, payload: dict) -> list[str]:
     return avisos
 
 
+def eh_pessoa_juridica(nome: str, documento: str = "") -> bool:
+    digitos = re.sub(r"\D", "", documento or "")
+    if len(digitos) in (11, 14):
+        return len(digitos) == 14
+    return bool(_SA.search(nome or "") or _MARCA_PJ.search(re.sub(r"[.,]", "", _norm(nome))))
+
+
+def criar_contrario_pela_api(client, resolver, dados: dict) -> dict:
+    """Cria o contato do contrario pela API oficial e devolve o participante
+    pronto para o payload. Levanta excecao se a API nao criar (cai no robo)."""
+    from legalone_api_payload import _doc_contrario, _posicao_contrario
+    from legalone_field_resolver import _mascarar_documento, _normalize
+
+    nome = re.sub(r"\s*\([^)]*\)\s*$", "", str(dados.get("contrario") or "")).strip()
+    if not nome:
+        raise ValueError("Contrario principal ausente no Forms")
+    doc = re.sub(r"\D", "", _doc_contrario(dados))
+    corpo = {"name": nome}
+    if len(doc) in (11, 14):
+        corpo["identificationNumber"] = _mascarar_documento(doc)
+    else:
+        corpo["reason"] = MOTIVO_SEM_DOCUMENTO
+    recurso = "Companies" if eh_pessoa_juridica(nome, doc) else "Individuals"
+    status, body = client.post_json(recurso, corpo)
+    novo = body.get("id") if isinstance(body, dict) else None
+    if not (200 <= status < 300 and novo):
+        raise RuntimeError(f"API nao criou o contrario {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
+    logger.info("[HTTP] Contrario %r criado pela API (%s id=%s)", nome, recurso, novo)
+    # O resolver e reaproveitado entre processos e guardou "nao encontrado":
+    # sem isto, o proximo processo com o mesmo contrario criaria outro contato.
+    cache = getattr(resolver, "_lookup_cache", None)
+    if isinstance(cache, dict):
+        cache[f"name:{_normalize(nome)}"] = novo
+        if doc:
+            cache[doc] = novo
+    participante = {"contactId": novo, "isMainParticipant": True, "type": "OtherParty"}
+    posicao = resolver.resolve_posicao(_posicao_contrario(dados))
+    if posicao:
+        participante["positionId"] = posicao
+    return participante
+
+
 def erros_da_resposta(html: str) -> list[str]:
     """A resposta e sempre 200; erro de validacao so aparece no HTML."""
     achados = re.findall(
@@ -193,6 +246,12 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
         rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
         cli = _participante(payload, "Customer").get("contactId")
         contrato_row = escolher_contrato(rows, contrato, cli)
+
+        # So depois de passar pela duplicidade e pelo contrato: caso bloqueado
+        # nao deixa contato orfao no Legal One.
+        if dados.get("contrario") and not _participante(payload, "OtherParty"):
+            payload.setdefault("participants", []).append(
+                criar_contrario_pela_api(client, cad_api.resolver, dados))
 
         campos, area = montar_campos(dados, payload, contrato_row)
         page.goto(CREATE_URL, wait_until="domcontentloaded", timeout=90000)

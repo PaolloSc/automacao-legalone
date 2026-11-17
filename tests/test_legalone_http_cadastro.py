@@ -1,4 +1,6 @@
 """Cadastro inicial pelo form interno da tela (legalone_http_cadastro)."""
+import copy
+
 import pytest
 
 import legalone_api_payload
@@ -81,12 +83,24 @@ class Client:
         status = self.patch_status(payload) if callable(self.patch_status) else self.patch_status
         return status, {}
 
+    def post_json(self, path, payload):
+        self.posts = getattr(self, "posts", []) + [(path, payload)]
+        return getattr(self, "post_resp", (201, {"id": 777}))
+
+
+class Resolver:
+    def __init__(self):
+        self._lookup_cache = {}
+
+    def resolve_posicao(self, nome):
+        return {"Autor": 1, "Réu": 2}.get(nome)
+
 
 class CadApi:
     resolver = default_status_id = default_office_id = None
 
-    def __init__(self, client):
-        self.client = client
+    def __init__(self, client, resolver=None):
+        self.client, self.resolver = client, resolver
 
     def _extrair_pedidos(self, dados):
         return []
@@ -94,7 +108,16 @@ class CadApi:
 
 @pytest.fixture(autouse=True)
 def payload_fixo(monkeypatch):
-    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: dict(PAYLOAD))
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload",
+                        lambda *a, **k: copy.deepcopy(PAYLOAD))
+
+
+@pytest.fixture
+def sem_contrario(monkeypatch):
+    """Payload como o builder devolve quando o contrario nao tem cadastro."""
+    p = copy.deepcopy(PAYLOAD)
+    p["participants"] = [x for x in p["participants"] if x["type"] != "OtherParty"]
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: copy.deepcopy(p))
 
 
 def test_contrato_de_outro_contratante_bloqueia():
@@ -218,3 +241,51 @@ def test_api_fora_do_ar_nao_posta_as_cegas():
     page = Page([ROW_BQI])
     r = h.cadastrar_processo_http(page, DADOS, CadApi(Client([{}])))
     assert not r["sucesso"] and "indisponivel" in r["erro"] and page.context.request.posts == []
+
+
+# --- Contrario sem cadastro: criado pela API oficial, nao pelo robo ---
+
+def test_contrario_sem_cadastro_e_criado_pela_api(sem_contrario):
+    client, resolver = Client([[], [{"id": 9, "folder": "P"}]]), Resolver()
+    page = Page([ROW_BQI])
+    dados = {**DADOS, "contrario": "Bruno Drumond Martins (Autor)", "posicao": "Réu"}
+    r = h.cadastrar_processo_http(page, dados, CadApi(client, resolver))
+    assert r["sucesso"]
+    assert client.posts == [("Individuals", {"name": "Bruno Drumond Martins", "reason": h.MOTIVO_SEM_DOCUMENTO})]
+    assert page.preenchido["campos"]["Contrario.EnvolvidoId"] == "777"
+    # o proximo processo com o mesmo contrario reaproveita, nao cria outro
+    assert resolver._lookup_cache["name:bruno drumond martins"] == 777
+
+
+def test_contrario_com_cnpj_vira_empresa_com_documento_formatado(sem_contrario):
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    dados = {**DADOS, "contrario": "Fulano", "cnpj_contrario": "33000167000101"}
+    r = h.cadastrar_processo_http(Page([ROW_BQI]), dados, CadApi(client, Resolver()))
+    assert r["sucesso"]
+    assert client.posts == [("Companies", {"name": "Fulano", "identificationNumber": "33.000.167/0001-01"})]
+
+
+def test_api_nao_cria_contrario_cai_no_robo_sem_postar_form(sem_contrario):
+    client = Client([[]])
+    client.post_resp = (403, {"error": {"message": "scopes"}})
+    page = Page([ROW_BQI])
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(client, Resolver()))
+    assert not r["sucesso"] and not r.get("bloqueado") and "nao criou o contrario" in r["erro"]
+    assert page.context.request.posts == []
+
+
+def test_contrato_bloqueado_nao_cria_contato_orfao(sem_contrario):
+    client = Client([[]])
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), {**DADOS, "contrato_honorarios": "Hon - 0000080/001"},
+                                  CadApi(client, Resolver()))
+    assert r["bloqueado"] and getattr(client, "posts", []) == []
+
+
+@pytest.mark.parametrize("nome,doc,pj", [
+    ("Claro S.A.", "", True), ("Banco do Brasil S/A", "", True), ("Construtora X Ltda.", "", True),
+    ("União Federal", "", True), ("Fazenda Pública do Município de Montes Claros", "", True),
+    ("Bruno Drumond Martins", "", False), ("João de Sá", "", False), ("Maria Sá Lima", "", False),
+    ("Qualquer Nome", "123.456.789-09", False), ("Qualquer Nome", "33.000.167/0001-01", True),
+])
+def test_eh_pessoa_juridica(nome, doc, pj):
+    assert h.eh_pessoa_juridica(nome, doc) is pj

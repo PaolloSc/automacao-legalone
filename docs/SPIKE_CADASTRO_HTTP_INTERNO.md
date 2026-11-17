@@ -96,3 +96,18 @@ Teste real com CNJ fictício `9999917-88.2026.8.13.0024` (processo 9166, apagado
 
 Sem título no form a tela aceita (o título não é obrigatório) e o PATCH grava em seguida.
 Sem `DataDistribuicao` o form grava a data do dia; o PATCH sobrescreve quando o Forms traz a data.
+
+## Contrário sem cadastro criado pela API oficial (testado ao vivo 17/11/2026)
+
+Antes, contrário não encontrado nos contatos fazia o cadastro cair no robô. Agora,
+depois de passar pela duplicidade e pelo contrato (caso bloqueado não deixa contato
+órfão), o contrário é criado por `POST /individuals` ou `POST /companies`: com
+CPF/CNPJ formatado quando o Forms traz, senão com `reason`. Sem documento, a empresa
+é reconhecida pelo nome (Ltda, S.A., S/A, Banco, União, Fazenda...); "Sá" (sobrenome)
+não conta. O id entra no cache do resolver para o próximo processo não duplicar o contato.
+
+| Caso (CNJ fictício) | Resultado |
+|---|---|
+| Pessoa física, sem CPF | `Individuals` 32122 criado, processo 9167 com o contrário como Autor |
+| Empresa "… Ltda", sem CNPJ | `Companies` 32123 criado, processo 9168 com o contrário como Autor |
+| Limpeza | processos e contatos apagados pela API (204), nada restou |
