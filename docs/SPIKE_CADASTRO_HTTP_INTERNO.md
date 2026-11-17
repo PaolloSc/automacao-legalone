@@ -111,3 +111,16 @@ não conta. O id entra no cache do resolver para o próximo processo não duplic
 | Pessoa física, sem CPF | `Individuals` 32122 criado, processo 9167 com o contrário como Autor |
 | Empresa "… Ltda", sem CNPJ | `Companies` 32123 criado, processo 9168 com o contrário como Autor |
 | Limpeza | processos e contatos apagados pela API (204), nada restou |
+
+### Conferência antes de criar (17/11/2026)
+
+A busca da API ignora caixa e acento, mas **não pontuação** ("Claro S/A" não acha
+"Claro S.A."). Por isso `procurar_contato` busca por CPF/CNPJ formatado e depois
+pelas palavras do nome, comparando aqui sem pontuação e sem sufixo societário.
+Um igual: reaproveita. Parecido mas não igual (ex.: "Bruno Martins" x "Bruno
+Drumond Martins"): bloqueia e pede o CPF/CNPJ no Forms. Homônimo com outro
+documento: outra pessoa, cria.
+
+Teste real (CNJ fictício `9999920-43.2026.8.13.0024`, processo 9169 apagado):
+contrário "BRUNO DRUMOND MARTINS." reaproveitou o contato 32121; continuou
+existindo um único "Bruno Drumond Martins".

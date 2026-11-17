@@ -174,9 +174,89 @@ def eh_pessoa_juridica(nome: str, documento: str = "") -> bool:
     return bool(_SA.search(nome or "") or _MARCA_PJ.search(re.sub(r"[.,]", "", _norm(nome))))
 
 
-def criar_contrario_pela_api(client, resolver, dados: dict) -> dict:
-    """Cria o contato do contrario pela API oficial e devolve o participante
-    pronto para o payload. Levanta excecao se a API nao criar (cai no robo)."""
+_CONECTIVOS = {"de", "da", "do", "das", "dos", "e"}
+# Sufixos societarios ignorados na comparacao: "Claro S/A" == "Claro S.A.".
+_SUFIXO_PJ = re.compile(r"(?:\s+(?:s\s?a|s\s?c|ltda|me|epp|eireli|cia))+$")
+
+
+def _chave_nome(nome: str, tirar_papel: bool = False) -> str:
+    """Nome comparavel: sem caixa, acento, pontuacao e sufixo societario.
+    tirar_papel: so para o nome do Forms ("Fulano (Reclamante)"); no Legal One
+    o parentese faz parte do nome ("União Federal (Fazenda Nacional)")."""
+    from legalone_field_resolver import _normalize
+    if tirar_papel:
+        nome = re.sub(r"\s*\([^)]*\)\s*$", "", str(nome or ""))
+    return _SUFIXO_PJ.sub("", _normalize(nome)).strip()
+
+
+def _tokens(chave: str) -> set[str]:
+    return {t for t in chave.split() if len(t) > 1 and t not in _CONECTIVOS}
+
+
+def procurar_contato(client, nome: str, doc: str = "") -> int | None:
+    """Confere na API oficial se o contato ja existe ANTES de criar.
+
+    1. Documento (a API guarda formatado: so o valor com pontuacao casa).
+    2. Nome: busca pelas palavras (a API ignora caixa e acento, mas nao
+       pontuacao, entao "Claro S/A" direto nao acha "Claro S.A.") e compara
+       aqui ignorando pontuacao e sufixo societario.
+    Nome parecido mas nao igual ("Bruno Martins" x "Bruno Drumond Martins") e
+    bloqueio: escolher o contato errado poe a parte errada no processo, e criar
+    duplica o cadastro. Quem decide e a equipe (informar o CPF/CNPJ no Forms).
+    """
+    from difflib import SequenceMatcher
+    from legalone_field_resolver import _mascarar_documento
+
+    if len(doc) in (11, 14):
+        achou = (client.get_json("Contacts", {"$filter": f"identificationNumber eq '{_mascarar_documento(doc)}'",
+                                              "$select": "id,name"}) or {}).get("value") or []
+        if achou:
+            return achou[0]["id"]
+
+    chave = _chave_nome(nome, tirar_papel=True)
+    tokens = _tokens(chave)
+    if not tokens:
+        return None
+    busca = sorted(tokens, key=len, reverse=True)[:3]
+    filtro = " and ".join(f"contains(name,'{t}')" for t in busca)
+    linhas, skip = [], 0
+    while skip < 300:
+        j = client.get_json("Contacts", {"$filter": filtro, "$select": "id,name,identificationNumber",
+                                         "$top": "30", "$skip": str(skip)})
+        if "value" not in (j or {}):
+            raise RuntimeError("API indisponivel para conferir se o contrario ja existe")
+        linhas += j["value"]
+        if len(j["value"]) < 30:
+            break
+        skip += 30
+
+    def doc_bate(linha):  # contato com OUTRO documento e outra pessoa (homonimo)
+        outro = re.sub(r"\D", "", linha.get("identificationNumber") or "")
+        return not (doc and outro and outro != doc)
+
+    candidatos = [l for l in linhas if doc_bate(l)]
+    iguais = [l for l in candidatos if _chave_nome(l.get("name")) == chave]
+    if len(iguais) == 1:
+        return iguais[0]["id"]
+
+    def parecido(linha):
+        outra = _chave_nome(linha.get("name"))
+        t = _tokens(outra)
+        return bool(t) and (tokens <= t or t <= tokens or SequenceMatcher(None, chave, outra).ratio() >= 0.9)
+
+    parecidos = iguais or [l for l in candidatos if parecido(l)]
+    if parecidos:
+        lista = "; ".join(f"'{l['name']}' (id {l['id']})" for l in parecidos[:5])
+        raise CadastroBloqueado(
+            f"Contrario '{nome}' parece ja cadastrado como {lista}. Confirme qual e e informe "
+            "o CPF/CNPJ do contrario no Forms para nao duplicar o contato.")
+    return None
+
+
+def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
+    """Acha o contrario na API oficial ou, se nao existir, cria. Devolve o
+    participante pronto para o payload. Excecao se a API nao criar (cai no robo);
+    CadastroBloqueado se houver contato parecido (a equipe decide)."""
     from legalone_api_payload import _doc_contrario, _posicao_contrario
     from legalone_field_resolver import _mascarar_documento, _normalize
 
@@ -184,25 +264,29 @@ def criar_contrario_pela_api(client, resolver, dados: dict) -> dict:
     if not nome:
         raise ValueError("Contrario principal ausente no Forms")
     doc = re.sub(r"\D", "", _doc_contrario(dados))
-    corpo = {"name": nome}
-    if len(doc) in (11, 14):
-        corpo["identificationNumber"] = _mascarar_documento(doc)
+    contato = procurar_contato(client, nome, doc)
+    if contato:
+        logger.info("[HTTP] Contrario %r ja existe (id=%s) - reaproveitado", nome, contato)
     else:
-        corpo["reason"] = MOTIVO_SEM_DOCUMENTO
-    recurso = "Companies" if eh_pessoa_juridica(nome, doc) else "Individuals"
-    status, body = client.post_json(recurso, corpo)
-    novo = body.get("id") if isinstance(body, dict) else None
-    if not (200 <= status < 300 and novo):
-        raise RuntimeError(f"API nao criou o contrario {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
-    logger.info("[HTTP] Contrario %r criado pela API (%s id=%s)", nome, recurso, novo)
+        corpo = {"name": nome}
+        if len(doc) in (11, 14):
+            corpo["identificationNumber"] = _mascarar_documento(doc)
+        else:
+            corpo["reason"] = MOTIVO_SEM_DOCUMENTO
+        recurso = "Companies" if eh_pessoa_juridica(nome, doc) else "Individuals"
+        status, body = client.post_json(recurso, corpo)
+        contato = body.get("id") if isinstance(body, dict) else None
+        if not (200 <= status < 300 and contato):
+            raise RuntimeError(f"API nao criou o contrario {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
+        logger.info("[HTTP] Contrario %r criado pela API (%s id=%s)", nome, recurso, contato)
     # O resolver e reaproveitado entre processos e guardou "nao encontrado":
-    # sem isto, o proximo processo com o mesmo contrario criaria outro contato.
+    # sem isto, o proximo processo com o mesmo contrario procuraria/criaria de novo.
     cache = getattr(resolver, "_lookup_cache", None)
     if isinstance(cache, dict):
-        cache[f"name:{_normalize(nome)}"] = novo
+        cache[f"name:{_normalize(nome)}"] = contato
         if doc:
-            cache[doc] = novo
-    participante = {"contactId": novo, "isMainParticipant": True, "type": "OtherParty"}
+            cache[doc] = contato
+    participante = {"contactId": contato, "isMainParticipant": True, "type": "OtherParty"}
     posicao = resolver.resolve_posicao(_posicao_contrario(dados))
     if posicao:
         participante["positionId"] = posicao
@@ -251,7 +335,7 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
         # nao deixa contato orfao no Legal One.
         if dados.get("contrario") and not _participante(payload, "OtherParty"):
             payload.setdefault("participants", []).append(
-                criar_contrario_pela_api(client, cad_api.resolver, dados))
+                garantir_contrario_pela_api(client, cad_api.resolver, dados))
 
         campos, area = montar_campos(dados, payload, contrato_row)
         page.goto(CREATE_URL, wait_until="domcontentloaded", timeout=90000)

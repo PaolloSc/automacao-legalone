@@ -75,6 +75,16 @@ class Client:
     def get_json(self, path, params=None):
         if path.startswith("Lawsuits/"):
             return self.lido
+        if path == "Contacts":
+            self.buscas_contato = getattr(self, "buscas_contato", []) + [params]
+            contatos = getattr(self, "contatos", [])
+            if contatos is None:  # API fora do ar
+                return {}
+            f = (params or {}).get("$filter", "")
+            if f.startswith("identificationNumber eq"):
+                alvo = f.split("'")[1]
+                return {"value": [c for c in contatos if c.get("identificationNumber") == alvo]}
+            return {"value": list(contatos)}
         b = self.buscas.pop(0)
         return b if isinstance(b, dict) else {"value": b}
 
@@ -289,3 +299,56 @@ def test_contrato_bloqueado_nao_cria_contato_orfao(sem_contrario):
 ])
 def test_eh_pessoa_juridica(nome, doc, pj):
     assert h.eh_pessoa_juridica(nome, doc) is pj
+
+
+# --- Antes de criar, confere se o contrario ja existe ---
+
+def _rodar(contatos, dados_extra=None):
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    client.contatos = contatos
+    page = Page([ROW_BQI])
+    r = h.cadastrar_processo_http(page, {**DADOS, **(dados_extra or {})}, CadApi(client, Resolver()))
+    return r, client, page
+
+
+def test_contrario_ja_existe_com_outra_pontuacao_e_reaproveitado(sem_contrario):
+    r, client, page = _rodar([{"id": 89, "name": "Claro S.A.", "identificationNumber": "40.432.544/0001-47"},
+                              {"id": 676, "name": "Fazenda Pública do Município de Montes Claros"}],
+                             {"contrario": "CLARO S/A"})
+    assert r["sucesso"] and getattr(client, "posts", []) == []
+    assert page.preenchido["campos"]["Contrario.EnvolvidoId"] == "89"
+
+
+def test_contrario_achado_pelo_documento_mesmo_com_nome_diferente(sem_contrario):
+    r, client, page = _rodar([{"id": 1761, "name": "Petróleo Brasileiro S.A. Petrobrás",
+                               "identificationNumber": "33.000.167/0001-01"}],
+                             {"contrario": "Petrobras", "cnpj_contrario": "33000167000101"})
+    assert r["sucesso"] and getattr(client, "posts", []) == []
+    assert page.preenchido["campos"]["Contrario.EnvolvidoId"] == "1761"
+
+
+def test_contrario_parecido_bloqueia_sem_criar_nem_postar(sem_contrario):
+    r, client, page = _rodar([{"id": 3390, "name": "Bruno Batista Martins"},
+                              {"id": 32121, "name": "Bruno Drumond Martins"}],
+                             {"contrario": "Bruno Martins"})
+    assert r["bloqueado"] and "Bruno Drumond Martins" in r["erro"] and "CPF/CNPJ" in r["erro"]
+    assert getattr(client, "posts", []) == [] and page.context.request.posts == []
+
+
+def test_homonimo_com_outro_cpf_nao_e_o_mesmo_contato(sem_contrario):
+    r, client, _ = _rodar([{"id": 5, "name": "José da Silva", "identificationNumber": "111.444.777-35"}],
+                          {"contrario": "José da Silva", "cpf_contrario": "529.982.247-25"})
+    assert r["sucesso"]
+    assert client.posts == [("Individuals", {"name": "José da Silva", "identificationNumber": "529.982.247-25"})]
+
+
+def test_api_fora_ao_conferir_contato_cai_no_robo_sem_criar(sem_contrario):
+    r, client, page = _rodar(None)
+    assert not r["sucesso"] and not r.get("bloqueado") and "indisponivel" in r["erro"]
+    assert getattr(client, "posts", []) == [] and page.context.request.posts == []
+
+
+def test_busca_por_palavras_porque_a_api_nao_ignora_pontuacao(sem_contrario):
+    _, client, _ = _rodar([], {"contrario": "Claro S/A"})
+    filtros = [p["$filter"] for p in client.buscas_contato]
+    assert filtros == ["contains(name,'claro')"]
