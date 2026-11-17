@@ -64,16 +64,22 @@ class Page:
 
 
 class Client:
-    def __init__(self, buscas, patch_status=200):
+    def __init__(self, buscas, patch_status=200, lido=None):
         self.buscas, self.patch_status, self.patches = list(buscas), patch_status, []
+        # Leitura do processo criado (conferencia da capa).
+        self.lido = lido if lido is not None else {"id": 1, "title": PAYLOAD["title"],
+                                                   "actionTypeId": PAYLOAD["actionTypeId"]}
 
     def get_json(self, path, params=None):
+        if path.startswith("Lawsuits/"):
+            return self.lido
         b = self.buscas.pop(0)
         return b if isinstance(b, dict) else {"value": b}
 
     def patch_json(self, path, payload):
         self.patches.append((path, payload))
-        return self.patch_status, {}
+        status = self.patch_status(payload) if callable(self.patch_status) else self.patch_status
+        return status, {}
 
 
 class CadApi:
@@ -113,7 +119,13 @@ def test_montar_campos_usa_ids_do_payload_e_area_da_natureza():
     assert "Contrario.PosicaoEnvolvidoId" not in campos  # nao existe no form
     assert campos["Responsavel.EnvolvidoId"] == "40"
     assert campos["NegociacaoContratoHonorarioId"] == "7"  # id da tela, nao da API
-    assert campos["NaturezaId"] == "7" and campos["TipoAcaoId"] == "15"
+    assert campos["NaturezaId"] == "7"
+
+
+def test_form_leva_so_o_esqueleto_obrigatorio():
+    # Titulo, tipo de acao e data de distribuicao vao pela API oficial, nao pela tela.
+    campos, _ = h.montar_campos({**DADOS, "data_distribuicao": "01/02/2026"}, PAYLOAD, ROW_BQI)
+    assert not {"Titulo", "TipoAcaoId", "DataDistribuicao"} & set(campos)
 
 
 def test_natureza_sem_centro_de_custo_nao_adivinha():
@@ -143,9 +155,31 @@ def test_cria_confirma_pela_api_e_completa_com_patch():
     page, client = Page([ROW_BQI]), Client([[], [{"id": 9141, "folder": "Proc - 0007438"}]])
     r = h.cadastrar_processo_http(page, DADOS, CadApi(client))
     assert r == {"sucesso": True, "id": 9141, "erro": None, "pasta": "Proc - 0007438"}
-    assert client.patches == [("Lawsuits/9141", {"MonetaryAmountType": "Determined",
-                                                 "monetaryAmount": {"value": 10.0}})]
+    assert client.patches == [
+        ("Lawsuits/9141", {"title": "[TESTE] x", "actionTypeId": 15}),
+        ("Lawsuits/9141", {"MonetaryAmountType": "Determined", "monetaryAmount": {"value": 10.0}}),
+    ]
     assert page.preenchido["area"] == "15"
+
+
+def test_extras_ruins_nao_derrubam_a_capa():
+    # PATCH e atomico: se fosse um so, um pedido invalido levaria o titulo junto.
+    client = Client([[], [{"id": 5, "folder": "P"}]],
+                    patch_status=lambda p: 400 if "monetaryAmount" in p else 204)
+    r = h.cadastrar_processo_http(Page([ROW_BQI]), DADOS, CadApi(client))
+    assert r["sucesso"] and "PATCH extras" in r["aviso"] and "PATCH capa" not in r["aviso"]
+
+
+def test_conferencia_avisa_capa_divergente():
+    client = Client([[], [{"id": 5, "folder": "P"}]], lido={"id": 5, "title": "outro", "actionTypeId": 15})
+    r = h.cadastrar_processo_http(Page([ROW_BQI]), DADOS, CadApi(client))
+    assert r["sucesso"] and "title gravado 'outro'" in r["aviso"]
+
+
+def test_sem_leitura_pela_api_avisa_que_nao_conferiu():
+    client = Client([[], [{"id": 5, "folder": "P"}]], lido={})
+    r = h.cadastrar_processo_http(Page([ROW_BQI]), DADOS, CadApi(client))
+    assert r["sucesso"] and "nao deu para conferir" in r["aviso"]
 
 
 def test_resposta_200_sem_processo_criado_e_falha():

@@ -10,6 +10,10 @@ Usa a pagina ja logada do robo (Playwright) so para ler os defaults do form e
 reaproveitar os cookies; os ids vem do mesmo payload da API (contatos, natureza
 e tipo de acao tem o mesmo id nos dois lados; contrato NAO: 92 na tela, 1064
 na API, por isso o contrato vem do lookup da tela).
+
+Divisao de trabalho: o form cria so o esqueleto obrigatorio (com contrato e
+centro de custo, que a API recusa); titulo, tipo de acao, valores e pedidos vao
+pela API oficial em seguida, e a capa e conferida por GET.
 """
 from __future__ import annotations
 
@@ -36,12 +40,19 @@ CUSTOM_FIELDS_FORM = {
     "VoceCadastrouOCentroDeCusto_ProcessoEntitySchema_p3674_o.Id": "11",
 }
 
-# O que o form nao tem e vai num PATCH pela API logo depois de criar.
-CAMPOS_PATCH = (
+# O form so cria o ESQUELETO: os campos com * na tela (lidos ao vivo 17/11/2026:
+# status, pasta, cliente+posicao, contrario, responsavel+posicao, natureza,
+# escritorios, contrato, centro de custo e os 2 personalizados). Todo o resto vai
+# pela API oficial logo depois, para depender o minimo possivel da tela.
+# Dois PATCHes porque o PATCH e atomico: um id ruim nos pedidos nao pode
+# derrubar o titulo e o tipo de acao.
+PATCH_CAPA = ("title", "actionTypeId", "distributionDate", "oldNumber", "phaseId", "courtId")
+PATCH_EXTRAS = (
     "MonetaryAmountType", "monetaryAmount", "claims", "contingency", "probabilityType",
-    "probability", "distributionDate", "resultDate", "oldNumber", "phaseId", "courtId",
-    "risk", "result",
+    "probability", "resultDate", "risk", "result",
 )
+# Conferidos depois do PATCH (valores simples, comparaveis 1 a 1).
+CONFERIR = ("title", "actionTypeId")
 
 JS_FILL = """(v) => {
   const t = document.querySelector('#tipo-relacionamento-processo-judicial'); if (t) t.checked = true;
@@ -111,14 +122,38 @@ def montar_campos(dados: dict, payload: dict, contrato_row: dict) -> tuple[dict,
         campos["Responsavel.EnvolvidoId"] = resp["contactId"]
         if resp.get("positionId"):
             campos["Responsavel.PosicaoEnvolvidoId"] = resp["positionId"]
-    for form, api in (("Titulo", "title"), ("NaturezaId", "natureId"), ("TipoAcaoId", "actionTypeId"),
-                      ("StatusId", "statusId"), ("EscritorioResponsavelId", "responsibleOfficeId"),
+    # Titulo, tipo de acao e data de distribuicao nao sao obrigatorios na tela:
+    # vao pela API oficial (PATCH_CAPA), nao pelo form.
+    for form, api in (("NaturezaId", "natureId"), ("StatusId", "statusId"),
+                      ("EscritorioResponsavelId", "responsibleOfficeId"),
                       ("EscritorioOrigemId", "originOfficeId")):
         if payload.get(api):
             campos[form] = payload[api]
-    if dados.get("data_distribuicao"):
-        campos["DataDistribuicao"] = dados["data_distribuicao"]
     return {k: str(v) for k, v in campos.items()}, area
+
+
+def completar_pela_api(client, novo_id, payload: dict) -> list[str]:
+    """PATCH da capa e dos extras pela API oficial e conferencia da capa.
+    Devolve avisos; o processo ja existe, entao nada aqui desfaz o cadastro."""
+    avisos = []
+    for nome, chaves in (("capa", PATCH_CAPA), ("extras", PATCH_EXTRAS)):
+        parte = {k: payload[k] for k in chaves if k in payload}
+        if not parte:
+            continue
+        status, body = client.patch_json(f"Lawsuits/{novo_id}", parte)
+        if not 200 <= status < 300:
+            avisos.append(f"Criado, mas PATCH {nome} {sorted(parte)} falhou: HTTP {status} {str(body)[:300]}")
+    esperado = {k: payload[k] for k in CONFERIR if k in payload}
+    if esperado:
+        lido = client.get_json(f"Lawsuits/{novo_id}", {"$select": ",".join(["id", *esperado])}) or {}
+        if "id" not in lido:
+            avisos.append("Criado, mas nao deu para conferir a capa pela API")
+        else:
+            avisos += [f"Conferencia: {k} gravado {lido.get(k)!r}, esperado {v!r}"
+                       for k, v in esperado.items() if lido.get(k) != v]
+    for a in avisos:
+        logger.warning("[HTTP] %s", a)
+    return avisos
 
 
 def erros_da_resposta(html: str) -> list[str]:
@@ -182,11 +217,8 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
 
     logger.info("[HTTP] Processo criado id=%s (contrato %s)", novo_id, contrato_row["Value"])
     resultado = {"sucesso": True, "id": novo_id, "erro": None, "pasta": criado.get("folder")}
-    extras = {k: payload[k] for k in CAMPOS_PATCH if k in payload}
-    if extras:
-        status, body = client.patch_json(f"Lawsuits/{novo_id}", extras)
-        if not 200 <= status < 300:
-            # O processo existe; o resto (valor, pedidos...) fica para conferencia manual.
-            resultado["aviso"] = f"Criado, mas PATCH de {sorted(extras)} falhou: HTTP {status} {str(body)[:300]}"
-            logger.warning("[HTTP] %s", resultado["aviso"])
+    # O processo existe; o que a API nao gravar fica para conferencia manual.
+    avisos = completar_pela_api(client, novo_id, payload)
+    if avisos:
+        resultado["aviso"] = " | ".join(avisos)
     return resultado
