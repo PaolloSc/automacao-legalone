@@ -25,6 +25,7 @@ Recebe dados via Microsoft Forms ou agente Copilot Studio, classifica com IA e c
 - [Arquitetura](#-arquitetura)
 - [Duas Opções de Entrada](#-duas-opções-de-entrada)
 - [Tipos de Cadastro](#-tipos-de-cadastro)
+- [Cadastro inicial: form interno + API oficial](#-cadastro-inicial-form-interno--api-oficial)
 - [O que o bot preenche sozinho](#-o-que-o-bot-preenche-sozinho)
 - [Jurimetria e risco](#-jurimetria-e-risco)
 - [Setup](#-setup)
@@ -66,17 +67,20 @@ flowchart LR
     end
     subgraph Cadastro
         F[Playwright<br/>navegador]
-        G[API REST<br/>LegalOne]
+        I[Form interno<br/>da tela clássica]
+        G[API REST oficial<br/>LegalOne]
     end
 
     A --> C
     B --> C
     C --> D
     D --> E
+    E --> I
     E --> F
-    E --> G
-    F --> H[(LegalOne)]
+    I --> H[(LegalOne)]
     G --> H
+    F --> H
+    I -. completa e confere .-> G
 ```
 
 **Fluxo resumido:**
@@ -87,7 +91,10 @@ flowchart LR
 4. **Classificação** — `claude_brain.py` identifica o tipo de tarefa
 5. **Enriquecimento** — `datajud_client.py` busca a capa do processo no CNJ pelo
    número (ver [O que o bot preenche sozinho](#-o-que-o-bot-preenche-sozinho))
-6. **Cadastro** — `legalone_cadastro.py` (Playwright) ou `legalone_api_cadastro.py` (REST)
+6. **Cadastro** — cadastro inicial pelo **form interno + API oficial**
+   (`legalone_http_cadastro.py`), com o navegador (`legalone_cadastro.py`) de
+   reserva; decisão, recurso e arquivamento pelo navegador. Ver
+   [Cadastro inicial: form interno + API oficial](#-cadastro-inicial-form-interno--api-oficial)
 
 > [!IMPORTANT]
 > A origem (Forms ou Copilot) existe **só** em `automacao_legalone_completa.py`,
@@ -137,6 +144,31 @@ Suporta 5 tipos, cada um com seus campos específicos (ver [`forms_mapping.py`](
 | 🟡 `RECURSO` | Interposição de recurso |
 | ⚫ `ARQUIVAMENTO COMPLETO` | Encerramento total |
 | ⚪ `ARQUIVAMENTO SIMPLES` | Baixa administrativa |
+
+---
+
+## 🧩 Cadastro inicial: form interno + API oficial
+
+A API oficial **não cria processo** neste escritório: o contrato de honorário é
+obrigatório e o `LawsuitModel` não tem campo para ele, e o centro de custo dá
+erro com e sem (chamado 175027; o suporte deu prazo indeterminado). A tela
+clássica salva com um POST de formulário comum, onde contrato e centro de custo
+são campos simples. Por isso o cadastro inicial (`LEGALONE_CADASTRO_HTTP=1`) divide
+o trabalho assim:
+
+| Passo | Canal | O que faz |
+|---|---|---|
+| 1 | API oficial | o CNJ já existe? → robô trata "já cadastrado" |
+| 2 | Tela (lookup) | acha o contrato e confere que é **do cliente**; senão **bloqueia** (e-mail de erro) |
+| 3 | API oficial | contrário sem cadastro: confere se já existe (documento, nome sem pontuação/sufixo) e só então cria; nome **parecido** → bloqueia e pede CPF/CNPJ |
+| 4 | Form interno | cria só o **esqueleto**: campos com `*` da tela + contrato + centro de custo |
+| 5 | API oficial | confirma a criação; completa **capa** (título, tipo de ação, distribuição…) e **extras** (valor, pedidos, risco…) em PATCHes separados; relê a capa e confere |
+| — | Navegador | reserva quando um passo falha **antes** de gravar (form mudou, natureza sem centro de custo, API fora) |
+
+Testado ao vivo em 17/11/2026 com CNJs fictícios (processos e contatos apagados
+depois). Decisão completa e pendências em
+[`docs/DECISAO_ARQUITETURA_HIBRIDA.md`](docs/DECISAO_ARQUITETURA_HIBRIDA.md);
+detalhes técnicos e testes em [`docs/SPIKE_CADASTRO_HTTP_INTERNO.md`](docs/SPIKE_CADASTRO_HTTP_INTERNO.md).
 
 ---
 
@@ -237,6 +269,9 @@ Ver [`.env.example`](.env.example). Principais:
 | `LEGALONE_ERROR_EMAIL_TO` | Quem recebe erro **e** sucesso (lista separada por vírgula) |
 | `GRAPH_JANELA_MINUTOS` | Quanto tempo para trás o monitor olha (padrão 1440) |
 | `LEGALONE_HEADLESS` | `1` roda sem janela; qualquer outra coisa abre o Chrome |
+| `LEGALONE_CADASTRO_HTTP` | `1` faz o cadastro inicial pelo form interno + API oficial (navegador de reserva); `0` só navegador |
+| `LEGALONE_API_CLIENT_ID` / `LEGALONE_API_CLIENT_SECRET` | Chave da API oficial (consulta, contatos, PATCH, conferência) |
+| `LEGALONE_USE_API` | Cadastro **só** pela API oficial — deixe `false`: neste escritório o `POST /lawsuits` é sempre recusado |
 | `FORMS_RESPOSTA_FIXA` | Trava o extrator numa resposta específica do Forms — para reprocessar |
 | `FORMS_RESPOSTA_MINIMA` | Piso da busca pela última resposta; sobrepõe o `resposta_minima` do formulário em `FORMS_TIPOS` (trabalhista 830, cível 232) |
 
@@ -305,6 +340,10 @@ Cada uma custou uma investigação; estão aqui para não custarem duas.
 | Extração do Forms devolve lixo (`cnj='. . .'`) | a tela de respostas não abriu e o código seguia mesmo assim. A URL agora pede `topview=SurveyResults` e falha alto se o campo *Entrevistado* não estiver na tela | `forms_extractor.py` |
 | Seleção "some" do combobox | bento/Kendo só commita por teclado; o preenchimento confere o `*_Id` escondido e refaz com ArrowDown+Enter | `legalone_cadastro.py` |
 | `list index out of range` na jurimetria | tribunal sem nenhum assunto com amostra ≥500; hoje reporta "so 0 assuntos com amostra" | `jurimetria_datajud.py` |
+| Contato duplicado ("Claro S/A" x "Claro S.A.") | a busca `Contacts` da API ignora caixa e acento, mas **não pontuação**; CPF/CNPJ só casa formatado. `procurar_contato` busca por palavras e compara sem pontuação | `legalone_http_cadastro.py` |
+| Processo criado com distribuição = hoje | o form grava a data do dia quando não recebe a data; o PATCH corrige se o Forms trouxer | `legalone_http_cadastro.py` |
+| `POST /lawsuits` 400 (honorário / `costCenters`) | regra do escritório que a API não atende; o cadastro vai pelo form interno | `docs/parecer_api_legalone.md` |
+| Teste de roteamento falha só na sua máquina | `load_dotenv()` no import vaza o `.env` real; `tests/conftest.py` limpa `LEGALONE_CADASTRO_HTTP` | `tests/conftest.py` |
 
 ---
 
@@ -317,8 +356,9 @@ Cada uma custou uma investigação; estão aqui para não custarem duas.
 ├── forms_extractor.py               # 📝 Extração do Microsoft Forms
 ├── forms_mapping.py                 # 🗺  Mapeamento de campos por tipo
 ├── claude_brain.py                  # 🧠 Classificação por IA
-├── legalone_cadastro.py             # 🌐 Cadastro via Playwright
-├── legalone_api_cadastro.py         # 🔌 Cadastro via API REST
+├── legalone_cadastro.py             # 🌐 Cadastro via Playwright (reserva; decisão/recurso/arquivamento)
+├── legalone_http_cadastro.py        # 🧩 Cadastro inicial: form interno + API oficial
+├── legalone_api_cadastro.py         # 🔌 API REST oficial (payload, PATCH, conferência)
 ├── datajud_client.py                # 🏛  Capa do processo na API do CNJ
 ├── jurimetria_datajud.py            # 📊 Gera as tabelas de risco por tribunal
 ├── jurimetria_risco.py              # 🎯 Lê a tabela pelo código TPU (sem rede)

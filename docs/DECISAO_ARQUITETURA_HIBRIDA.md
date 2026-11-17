@@ -121,3 +121,24 @@ Flags: substituir `LEGALONE_CADASTRO_HTTP`/`LEGALONE_USE_API` por uma ordem de c
 - Sessão do usuário expira: o mesmo `garantir_sessao_ativa` atende o form HTTP e o navegador.
 - Conferência depende da API estar no ar: sem ela, criação não é confirmada e vai para revisão manual.
   É mais lento, mas não duplica.
+
+## Situação (17/11/2026)
+
+Feito e testado ao vivo (CNJs fictícios, processos e contatos apagados depois):
+
+- [x] Form interno ligado em produção (`LEGALONE_CADASTRO_HTTP=1`); `POST /lawsuits` da API fora da cadeia.
+- [x] Form reduzido ao **esqueleto** (campos com `*` da tela + contrato + centro de custo);
+      capa e extras pela API oficial em PATCHes separados; capa conferida por GET (`921c1a2`).
+- [x] Contrário sem cadastro criado pela API oficial, com contato parecido bloqueando (`042ca4e`, `65e995c`).
+- [x] Testes independentes do `.env` da máquina (`tests/conftest.py`).
+
+Pendente, na ordem da seção "Implementação proposta":
+
+- [ ] Estados por canal (`OK`/`NAO_SE_APLICA`/`FALHOU_ANTES`/`INCERTO`/`BLOQUEADO`) e **reconciliação do
+      `INCERTO`**: hoje, se o processo é criado mas a API demora a mostrá-lo, o fluxo cai no robô, que
+      encerra como "já cadastrado" sem gravar valor e pedidos.
+- [ ] Conferência pela API também nas operações feitas pelo navegador.
+- [ ] Payloads de decisão/arquivamento alinhados às chaves do Forms (hoje gravariam PATCH vazio).
+- [ ] Spike do form interno em **alteração** (decisão/arquivamento com Encerrado) e **novo recurso**.
+- [ ] Vigia diário da tela (abre o create sem salvar, confere campos e lookups, avisa no Teams).
+- [ ] Mapear a chamada da tela nova (`firm.legalone.com.br`) como plano B se a clássica for desligada.

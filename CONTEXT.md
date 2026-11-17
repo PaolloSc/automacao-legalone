@@ -134,22 +134,55 @@ inteiros que ela nem lista).
   esse papel especificamente.
 - **Vínculo entre processos**: não existe pra `Lawsuit` (processo
   principal) — sem campo, sem sub-resource, confirmado no OpenAPI oficial.
-  Existe um conceito parecido só em `AppealModel` (Recurso, somente
-  leitura) e `ProceduralIssueModel` (Incidente, editável):
+  Existe um conceito parecido só em `AppealModel` (Recurso) e
+  `ProceduralIssueModel` (Incidente):
   `relatedLitigationType`/`relatedLitigationId`, ligando o Recurso/
   Incidente ao processo/recurso/incidente de origem — equivalente de API
   do que `_preencher_vinculo_embargos_terceiro` já faz no bot de
-  navegador. Só relevante se algum dia cadastrarmos Recurso/Incidente via
-  API (hoje só cadastro inicial de Lawsuit está implementado).
+  navegador. Gravável via POST, apesar de a doc dizer "só GET"; mas o
+  `POST /appeals` é recusado neste tenant por `costCenters`, então recurso
+  continua pelo navegador.
 - **Campos customizados** (`customFields`, `CustomFieldModel`) existem de
-  verdade e a estrutura (`customFieldId`/`textValue`/`contactIdValue`/
-  `dateValue`/`booleanValue`) é real — mas os **IDs são por tenant**
-  (`GET /customfieldsdefinitions`). No tenant de teste que usamos em
-  16/09/2026 os 30 campos configurados são genéricos de demo da Thomson
-  Reuters ("Nome da Mãe", "Benefício Econômico", "Próximo Passo" x20) —
-  nenhum corresponde a "Advogado responsável"/"Contrato de honorários"
-  que o Forms extrai. Não implementado por falta de tenant certo pra
-  descobrir os IDs reais do escritório — ver [[legalone_api_tenant_errado]].
+  verdade e a estrutura (`customFieldId`/`textValue`/`listItemIdValue`/
+  `contactIdValue`/`dateValue`/`booleanValue`) é real — os **IDs são por
+  tenant** (`GET /customfieldsdefinitions`). No tenant do escritório (chave
+  oficial desde 21/10/2026) só 2 são obrigatórios no processo: 3668
+  "Datacloud configurado?" e 3674 "Você cadastrou o Centro de Custo?"
+  (ambos "Sim": itens 7 e 11).
+
+## Cadastro inicial híbrido: form interno + API oficial (17/11/2026)
+
+A API oficial **não cria processo** neste tenant (contrato de honorário
+obrigatório sem campo no `LawsuitModel`; `costCenters` dá erro com e sem —
+chamado 175027, suporte deu prazo indeterminado). Vocabulário do caminho
+adotado (`legalone_http_cadastro.py`, flag `LEGALONE_CADASTRO_HTTP`):
+
+- **Form interno**: o POST de formulário que a tela clássica
+  (`novajus.com.br/processos/Processos/Edit`) faz ao salvar, repetido por HTTP
+  com os cookies da sessão headless. **Não é API**: não tem contrato nem
+  suporte da Thomson Reuters.
+- **Esqueleto**: o mínimo que o form envia — os campos com `*` na tela
+  (status, pasta, cliente + posição, contrário, responsável + posição,
+  natureza, escritórios, contrato de honorário, centro de custo, campos 3668/3674).
+- **Capa** e **extras**: o que a API oficial grava por `PATCH` logo depois —
+  capa = título, tipo de ação, distribuição, número antigo, fase, tribunal;
+  extras = valor, pedidos, risco, resultado. PATCHes separados porque o PATCH
+  é atômico (um id ruim nos pedidos derrubaria o título junto).
+- **Conferência**: releitura da capa por `GET` depois do PATCH; divergência
+  vira aviso, o processo continua criado.
+- **Contrato de honorário**: id da **tela** (`LookupNegociacoesGrid`), diferente
+  do id da API (`/services`): `Hon - 0000080/001` é 92 na tela e 1064 na API.
+  Tem que pertencer ao cliente (`ContratanteId`), senão bloqueia. Só aparece
+  na tela (`details/{id}`), a API não expõe.
+- **Contrário**: se não existir, criado pela API oficial (`/individuals` ou
+  `/companies`, CPF/CNPJ formatado ou `reason`). Antes, `procurar_contato`
+  confere se já existe — a busca da API ignora caixa e acento, mas não
+  pontuação. Parecido mas não igual → bloqueio pedindo CPF/CNPJ.
+- **Bloqueio** (`CadastroBloqueado`): regra de negócio, vira e-mail de erro e
+  **não** cai no robô. Falha técnica antes de gravar → cai no robô.
+
+Decisão e pendências: `docs/DECISAO_ARQUITETURA_HIBRIDA.md`. Testes ao vivo:
+`docs/SPIKE_CADASTRO_HTTP_INTERNO.md`.
 
 ## Cuidado: sugestões de outras IAs sobre a API LegalOne não são fonte de verdade
 

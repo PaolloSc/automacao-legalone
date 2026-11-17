@@ -76,6 +76,10 @@ Conferido depois:
   **`costCenters` = "Área operacional / Cível" 100%** (o que a API recusava).
 - Tela `details/9165`: contrato **Hon - 0000080/001** vinculado (a API não expõe esse campo).
 
+**Processo 9165 apagado em 17/11/2026** (era teste; a Claro ainda não tem contrato de
+honorário no Legal One). O contato do contrário (Bruno Drumond Martins, 32121) foi mantido
+para o cadastro real.
+
 Achado: `POST /individuals` funciona com a chave atual; exige `identificationNumber`
 (CPF) **ou** `reason`. O contrário (id 32121) foi criado assim, com `reason`.
 
