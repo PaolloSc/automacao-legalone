@@ -10875,6 +10875,7 @@ class LegalOneCadastro:
 
         maria_email = equipe.EQUIPE['Maria Karolyne Moraes Malard']
         tarefas = [{
+            'etapa': 'Revisar cadastro',
             'descricao': f"Revisar cadastro do processo {cnj}",
             'envolvido_nome': 'Maria Karolyne Moraes Malard',
             'envolvido_email': maria_email,
@@ -10886,6 +10887,7 @@ class LegalOneCadastro:
         if responsavel:
             nome, email = responsavel
             tarefas.append({
+                'etapa': 'Ciência',
                 'descricao': f"Processo {cnj} cadastrado — ciência",
                 'envolvido_nome': nome,
                 'envolvido_email': email,
@@ -10948,15 +10950,36 @@ class LegalOneCadastro:
     def criar_tarefas_pos_cadastro(self, dados_processo: dict) -> None:
         """Chamada pelo orquestrador apos QUALQUER cadastro bem-sucedido
         (inicial, decisao, recurso, arquivamento). Falha aqui nunca derruba
-        o cadastro, que ja aconteceu — so loga aviso."""
+        o cadastro, que ja aconteceu — so loga aviso.
+
+        1o canal: form interno (uma tarefa com uma etapa por pessoa, "Gerenciar
+        etapas"). Navegador so se o HTTP falhou ANTES de gravar; INCERTO nao
+        repete (duplicaria a tarefa)."""
         cnj = dados_processo.get('cnj')
+        tarefas = self._montar_tarefas_pos_cadastro(dados_processo)
+        if cnj and self.garantir_sessao_ativa():
+            from legalone_http_cadastro import criar_tarefa_http
+            r = criar_tarefa_http(
+                self.page, cnj, f"Cadastro do processo {cnj}",
+                tarefas[0]['inicio'].strftime('%d/%m/%Y'), tarefas[0]['conclusao'].strftime('%d/%m/%Y'),
+                [{'nome': t['etapa'], 'responsavel': t['envolvido_nome']} for t in tarefas],
+            )
+            if r['estado'] == 'OK':
+                logger.info(f"   [TAREFA] Criada pelo form interno ({len(tarefas)} etapas) {r.get('aviso') or ''}")
+                return
+            if r['estado'] == 'INCERTO':
+                logger.warning(f"   [TAREFA] Envio incerto, NAO repito (conferir no processo): {r['erro']}")
+                return
+            logger.warning(f"   [TAREFA] Form interno falhou antes de gravar ({r['erro']}) — tentando pelo navegador.")
         if not cnj or not self._garantir_pagina_processo_edicao(cnj):
             logger.warning("   [TAREFA] Nao foi possivel garantir a pagina do processo — pulando tarefas.")
             return
         if not self._click_by_text(['Compromissos e tarefas']):
             logger.warning("   [TAREFA] Aba 'Compromissos e tarefas' nao encontrada — pulando tarefas.")
             return
-        for tarefa in self._montar_tarefas_pos_cadastro(dados_processo):
+        # ponytail: reserva antiga ("Adicionar envolvido", 1 tarefa por pessoa, sem etapas);
+        # trocar por etapas no navegador se o form interno falhar com frequencia.
+        for tarefa in tarefas:
             self._criar_uma_tarefa(tarefa)
 
     def _montar_tarefa_correcao(self, dados_correcao: dict, agora: datetime | None = None) -> dict:

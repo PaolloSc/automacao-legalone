@@ -128,3 +128,50 @@ documento: outra pessoa, cria.
 Teste real (CNJ fictício `9999920-43.2026.8.13.0024`, processo 9169 apagado):
 contrário "BRUNO DRUMOND MARTINS." reaproveitou o contato 32121; continuou
 existindo um único "Bruno Drumond Martins".
+
+## Tarefa ("agendamento") com etapas (testado ao vivo 17/11/2026)
+
+A API oficial **não cria** tarefa nem compromisso: `POST /tasks` e `POST /appointments`
+dão 403 (a chave só tem escopo de leitura em `TaskScopes`/`AppointmentScopes`), e
+`DELETE /tasks/{id}` também dá 403. Leitura funciona (`GET Tasks`, `Tasks/{id}/Relationships`).
+
+Pela tela clássica funciona: `/processos/tarefas/CreateFromProcesso/{processoId}` já abre com
+tipo **Diversos**, status **Pendente**, vínculo ao processo e o usuário logado como
+solicitante/responsável/executante. As etapas ficam em **Gerenciar etapas**
+(`window.modules.agenda.managerStepsSidebar.loadManagerStepsSidebar`, botão `#add_step`, até 15),
+coleção `Steps.Index=<guid>` + `Steps[<guid>].Description / TypeId (tipo_4) / DeadlineCount /
+DeadlineOperation / DeadlineType / ExpectedCompletionDate / Deadline / ResponsableId`.
+O responsável de cada etapa vem do **responsável do processo**. O form posta em
+`/processos/tarefas/Edit`; o envio foi feito com `form.requestSubmit(botão "Salvar e fechar")`.
+
+Resultado (processo de teste 9173): **cada etapa vira uma tarefa própria** vinculada ao processo:
+
+| id | descrição | data |
+|---|---|---|
+| 90283 | tarefa principal | 17/11 → 22/11 |
+| 90284 | etapa 1 (3 dias antes da conclusão) | 19/11 |
+| 90285 | etapa 2 (1 dia antes da conclusão) | 21/11 |
+
+Limpeza: excluídas pela tela (`/agenda/tarefas/details/{id}` → "Excluir tarefa" → confirmar,
+que navega para `/agenda/tarefas/Delete/{id}`), etapas antes da principal; depois
+`DELETE Lawsuits/9173` (204).
+
+Pegadinha: o banner de novidades da Thomson Reuters (**Pendo**, `#pendo-base`) cobre o rodapé e
+bloqueia o clique em "Salvar" (timeout de 90 s). Remover os elementos `#pendo-base`/`._pendo-step-container`
+antes de clicar, ou submeter o form por JS.
+
+### Validação do `criar_tarefa_http` na sessão headless — 26/11/2026
+
+No processo **9006** (`0001666-68.2012.5.03.0111`), um único POST criou a tarefa temporária **90666** e as duas etapas abaixo. O envio retornou **HTTP 200** e `criar_tarefa_http` retornou `OK`. A conferência independente foi feita na API oficial (`Tasks/{id}` com `steps,participants` e `Tasks/{id}/Relationships`).
+
+| Registro | Envolvimento verificado | Conclusão | Prazo fatal |
+|---|---|---|---|
+| 90666 — principal | Só Paollo Sanchez (solicitante) e Maria Karolyne Moraes Malard (responsável/executante) | 28/11/2026 | — |
+| 90667 — Revisar cadastro | Maria Karolyne Moraes Malard como responsável | 28/11/2026 | 28/11/2026 |
+| 90668 — Ciência | Paollo Sanchez como responsável, **só neste teste** | 28/11/2026 | 28/11/2026 |
+
+Regra confirmada pelo escritório: **dois dias corridos** a partir do cadastro para a conclusão das duas etapas, com **prazo fatal na mesma data**. Neste teste a API devolveu `23:59:59` para a conclusão das etapas e `00:00:00` para o prazo fatal (UTC−03:00). Para confirmar o responsável, ler os participantes da **tarefa filha**: o `responsibleId` resumido em `steps` veio nulo mesmo com o responsável corretamente gravado.
+
+Limpeza: excluídas 90667 e 90668 antes de 90666. Para cada ID, a API retornou `404` na leitura individual e coleção vazia no filtro pelo ID. A marca da tarefa desapareceu da tela e da API; o processo 9006 continuou acessível.
+
+**Proteção contra duplicação:** `HTTP 200` não significa que o formulário foi recusado. Se a tarefa ainda não aparecer na lista após o POST, `criar_tarefa_http` devolve `INCERTO`. Mensagens de validação, quando presentes, ficam no diagnóstico para conferência manual; não autorizam outro envio. O navegador antigo só pode assumir se o HTTP falhou antes do POST. Essa decisão foi testada localmente, sem outra gravação real.

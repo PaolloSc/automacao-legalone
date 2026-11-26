@@ -18,9 +18,12 @@ pela API oficial em seguida, e a capa e conferida por GET.
 from __future__ import annotations
 
 import html as _html
+import json
 import logging
 import re
 import unicodedata
+import uuid
+from urllib.parse import parse_qsl, urlencode
 
 logger = logging.getLogger("LEGALONE_HTTP")
 
@@ -365,3 +368,142 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
     if avisos:
         resultado["aviso"] = " | ".join(avisos)
     return resultado
+
+
+# ── Tarefa com etapas pelo form interno (POST /tasks da API da 403) ─────────
+# Capturado ao vivo em 26/11/2026 (reverse-api-engineer). Uma tarefa ("atividade")
+# com uma etapa por pessoa, no painel "Gerenciar etapas"; ao salvar, o Legal One
+# gera uma tarefa filha por etapa. O form pre-preenche por JS os envolvidos
+# (solicitante = usuario logado, responsavel = o do processo) e os lembretes:
+# por isso le o form na pagina, como o cadastro, e nao o HTML cru.
+
+TAREFA_FORM_URL = BASE + "/processos/Tarefas/CreateCompromissoTarefa"
+TAREFA_EDIT_URL = BASE + "/processos/Tarefas/Edit"
+BUSCA_PROCESSO_URL = BASE + "/processos/processos/search"
+LOOKUP_USUARIO = BASE + "/config/Usuarios/LookupUsuarioAtivos"
+TAREFAS_DO_PROCESSO = BASE + "/processos/processos/DetailsCompromissosTarefas/{}"
+JS_SERIALIZE_TAREFA = ("() => new URLSearchParams(new FormData("
+                       "document.querySelector('[name=Descricao]').form)).toString()")
+JS_ENVOLVIDOS_PRONTOS = ("() => [...document.querySelectorAll("
+                         "'[name^=\"Envolvidos[\"][name$=\"].EnvolvidoId\"]')].some(e => e.value)")
+_GRUPO = re.compile(r"^(Envolvidos|Lembretes)\[([^\]]+)\]\.(.+)$")
+_INDICE = re.compile(r"^(Envolvidos|Lembretes)\.Index$")
+
+
+def id_processo_pela_tela(request, cnj: str) -> int | None:
+    """Id interno do processo pela busca da tela (o resultado vem num JSON no HTML)."""
+    r = request.get(BUSCA_PROCESSO_URL, params={"Search": cnj, "IsSearchExecutedByUser": "True"})
+    m = re.search(r"navigation\.create\('(\[.*?\])'", r.text(), re.S) if r.ok else None
+    itens = json.loads(m.group(1)) if m else []
+    return itens[0]["Id"] if len(itens) == 1 else None
+
+
+def id_usuario(request, nome: str) -> int:
+    """Nome exato: a busca e por trecho ("Maria" traz 3 pessoas)."""
+    r = request.get(LOOKUP_USUARIO, params={"term": nome, "pageSize": "10"})
+    rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
+    iguais = [x for x in rows if _norm(x.get("Value")) == _norm(nome)]
+    if len(iguais) != 1:
+        raise ValueError(f"Usuario {nome!r} nao encontrado (ou ambiguo) no Legal One")
+    return iguais[0]["Id"]
+
+
+def campos_etapa(nome: str, responsavel: str, responsavel_id: int, conclusao: str) -> list[tuple]:
+    """Uma etapa (Steps[guid]). Prazo (DeadlineCount) e obrigatorio; prazo fatal = conclusao."""
+    g = str(uuid.uuid4())
+    p = f"Steps[{g}]"
+    return [("Steps.Index", g), (f"{p}._Index", p), (f"{p}.Id", ""), (f"{p}.Description", nome),
+            (f"{p}.TypeText", "Diversos"), (f"{p}.TypeId", "tipo_4"),
+            (f"{p}.DeadlineOperation", "0"), (f"{p}.DeadlineCount", "0"), (f"{p}.DeadlineType", "0"),
+            (f"{p}.ExpectedCompletionDate", conclusao), (f"{p}.Deadline", conclusao),
+            (f"{p}.ResponsableText", responsavel), (f"{p}.ResponsableId", str(responsavel_id))]
+
+
+def envolvidos_so_solicitante_e(campos: list[tuple], novo_id: int, novo_nome: str) -> list[tuple]:
+    """Na tarefa ficam so o solicitante (usuario logado) e `novo` no lugar do
+    responsavel que a tela pre-preenche (o do processo), com os lembretes dele.
+    Qualquer outra linha de envolvido/lembrete sai (pedido do usuario em 26/11)."""
+    ids, solicitante = {}, None
+    for k, v in campos:
+        m = _GRUPO.match(k)
+        if m and m.group(3) == "EnvolvidoId":
+            ids[m.group(1, 2)] = v
+        elif m and m.group(1) == "Envolvidos" and m.group(3) == "IsSolicitante" and v == "true":
+            solicitante = m.group(1, 2)
+    sol_id = ids.get(solicitante)
+    outros = [c for c in ids if c[0] == "Envolvidos" and c != solicitante and ids[c]]
+    trocar = {outros[0]} if outros else set()
+    if outros and ids[outros[0]] != sol_id:
+        trocar |= {c for c in ids if c[0] == "Lembretes" and ids[c] == ids[outros[0]]}
+    manter = trocar | {c for c in ids if c == solicitante or (c[0] == "Lembretes" and ids[c] and ids[c] == sol_id)}
+
+    saida = []
+    for k, v in campos:
+        mi = _INDICE.match(k)
+        if mi:
+            if (mi.group(1), v) in manter:
+                saida.append((k, v))
+            continue
+        m = _GRUPO.match(k)
+        if m:
+            chave = m.group(1, 2)
+            if chave not in manter:
+                continue
+            if chave in trocar and m.group(3) in ("EnvolvidoId", "EnvolvidoEfetivoId"):
+                v = str(novo_id)
+            elif chave in trocar and m.group(3) == "EnvolvidoText":
+                v = novo_nome
+        saida.append((k, v))
+    return saida
+
+
+def criar_tarefa_http(page, cnj: str, descricao: str, inicio: str, conclusao: str,
+                      etapas: list[dict]) -> dict:
+    """Cria a tarefa com etapas. etapas = [{"nome", "responsavel"}] (nome completo
+    do usuario); o 1o responsavel vira o responsavel da tarefa. Datas dd/mm/aaaa.
+
+    estado: OK | FALHOU_ANTES (nada gravado: pode cair no navegador) | INCERTO
+    (POST enviado sem confirmacao: NAO repetir, criar tarefa nao e idempotente).
+    """
+    req, enviado = page.context.request, False
+    try:
+        proc = id_processo_pela_tela(req, cnj)
+        if not proc:
+            return {"estado": "FALHOU_ANTES", "erro": f"Processo {cnj} nao achado (ou mais de um) na busca"}
+        lista = TAREFAS_DO_PROCESSO.format(proc)
+
+        def existe() -> bool:
+            return descricao in _html.unescape(req.get(lista).text())
+
+        if existe():  # reprocessamento: nao duplica
+            return {"estado": "OK", "erro": None, "aviso": "tarefa ja existia"}
+        ids = {e["responsavel"]: id_usuario(req, e["responsavel"]) for e in etapas}
+
+        page.goto(f"{TAREFA_FORM_URL}?parentId={proc}&tipoContexto=1",
+                  wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_function(JS_ENVOLVIDOS_PRONTOS, timeout=30000)
+        trocas = {"Descricao": descricao, "DtInicial": inicio, "DtFinal": conclusao}
+        campos = [(k, trocas.get(k, v)) for k, v in parse_qsl(page.evaluate(JS_SERIALIZE_TAREFA),
+                                                              keep_blank_values=True)
+                  if not k.startswith("Steps") and k != "RecoverySteps"]
+        primeiro = etapas[0]["responsavel"]
+        campos = envolvidos_so_solicitante_e(campos, ids[primeiro], primeiro)
+        steps = [c for e in etapas for c in campos_etapa(e["nome"], e["responsavel"], ids[e["responsavel"]], conclusao)]
+        body = urlencode([("RecoverySteps", "True"), *steps, *campos])
+
+        enviado = True
+        resp = req.post(TAREFA_EDIT_URL, data=body, max_redirects=0, headers={
+            "Content-Type": "application/x-www-form-urlencoded", "Referer": TAREFA_FORM_URL})
+        if existe():
+            logger.info("[HTTP] Tarefa criada no processo %s (%d etapas)", proc, len(etapas))
+            return {"estado": "OK", "erro": None}
+        # O LegalOne tambem retorna 200 ao gravar. Um erro no HTML ajuda na
+        # conferencia manual, mas nao prova que nenhuma tarefa foi criada.
+        erros = erros_da_resposta(resp.text()) if resp.status == 200 else []
+        motivo = f"HTTP {resp.status}; tarefa nao confirmada no processo"
+        if erros:
+            motivo += ": " + "; ".join(erros)
+        return {"estado": "INCERTO", "erro": motivo}
+    except Exception as e:
+        logger.exception("[HTTP] Falha na tarefa CNJ=%s", cnj)
+        return {"estado": "INCERTO" if enviado else "FALHOU_ANTES", "erro": f"{type(e).__name__}: {e}"}
