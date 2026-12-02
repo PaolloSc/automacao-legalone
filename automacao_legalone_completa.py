@@ -1011,7 +1011,7 @@ class AutomacaoLegalOne:
             # 'Pro Bono' ou aceitar a auto-sugestao do LegalOne.
             if self._falta_contrato_honorarios(dados_processo, tipo_tarefa):
                 self.stats['erros'] += 1
-                motivo = ("Contrato de honorários não informado no Forms — obrigatório "
+                motivo = ("Contrato de honorários não informado nos dados do pedido — obrigatório "
                           "no cadastro inicial. Informe o contrato do cliente e reenvie.")
                 logger.error(f"\n[ERRO] {motivo}")
                 email_data.update(_erro=motivo[:300], _definitivo=True)  # dado errado: repetir nao adianta

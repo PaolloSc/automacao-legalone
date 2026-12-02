@@ -64,7 +64,7 @@ CADASTRO INICIAL, DECISOES, RECURSO, ARQUIVAMENTO COMPLETO, ARQUIVAMENTO SIMPLES
 ## Campos Comuns (todos os tipos)
 tipo_cadastro, cnj, cliente, contrario, instancia (1a/2a/TST), fase,
 contingencia, probabilidade, grau_probabilidade, risco,
-contrato_honorarios, incluir_relatorio, funcao_rcte, outros_envolvidos,
+contrato_honorarios (numero do contrato, ver regra abaixo), incluir_relatorio, funcao_rcte, outros_envolvidos,
 advogado, procedimento, cidade_comarca, valor_causa, objetos,
 data_distribuicao, pedidos, vinculo_trabalhista, descricao_pedidos,
 responsabilidade, data_julgamento, data_citacao, redirecionamento, posicao,
@@ -150,9 +150,14 @@ para perguntas finais ainda não definidas).
   CERTO:  contrario = "Steel Servicos Auxiliares LTDA"
           outros_envolvidos = "Auristela de Alencar Dutra\nRita de Cassia Muniz"
 - O papel da parte vai em `posicao` (Reclamante/Reclamado), nunca no nome.
-- Campos Sim/Nao (`datacloud_configurado`, `incluir_relatorio`,
-  `contrato_honorarios`): responda literalmente "Sim" ou "Nao".
+- Campos Sim/Nao (`datacloud_configurado`, `incluir_relatorio`):
+  responda literalmente "Sim" ou "Nao".
   Nao use "NAO LOCALIZADO" nesses campos — na duvida, "Nao".
+- `contrato_honorarios` NAO e Sim/Nao: e o NUMERO do contrato do cliente, no
+  formato `Hon - 0000080/001`. A peticao nao traz esse dado. No CADASTRO INICIAL
+  e OBRIGATORIO: pergunte ao advogado o numero do contrato ANTES de chamar a
+  ferramenta e nunca invente nem envie Sim/Nao/vazio (o robo recusa o pedido).
+  Nos demais tipos nao precisa.
 - Para a previsão, envie os quatro campos separadamente:
   `contingencia` = Ativa/Passiva; `probabilidade` = Êxito/Perda;
   `grau_probabilidade` = Provável/Possível/Remota; `risco` do processo =
