@@ -1012,11 +1012,11 @@ class AutomacaoLegalOne:
             if self._falta_contrato_honorarios(dados_processo, tipo_tarefa):
                 self.stats['erros'] += 1
                 motivo = ("Contrato de honorários não informado nos dados do pedido — obrigatório "
-                          "no cadastro inicial. Informe o contrato do cliente e reenvie. "
-                          "Se não souber o número, peça à Lilian (Financeiro).")
+                          "no cadastro inicial. Informe o contrato do cliente e reenvie.")
                 logger.error(f"\n[ERRO] {motivo}")
                 email_data.update(_erro=motivo[:300], _definitivo=True)  # dado errado: repetir nao adianta
                 self.salvar_log_erro(email_data, {**dados_processo, 'motivo_falha_legalone': motivo})
+                self._pedir_contrato_ao_financeiro(dados_processo)
                 return
 
             # Modo manual: pede confirmação
@@ -1291,6 +1291,24 @@ class AutomacaoLegalOne:
             return False, f"Graph retornou {resp.status_code}: {resp.text[:300]}"
         except Exception as e:
             return False, f"Falha no Graph: {e}"
+
+    def _pedir_contrato_ao_financeiro(self, dados_processo: dict) -> None:
+        """Contrato ausente: POST no fluxo 'Pedir contrato ao Financeiro' (Teams). So age com
+        FLUXO_PEDIR_CONTRATO_URL; falha aqui nunca derruba nada. 1 aviso por tentativa de cadastro."""
+        url = os.getenv('FLUXO_PEDIR_CONTRATO_URL')
+        if not url:
+            return
+        payload = {
+            'cnj': dados_processo.get('cnj', 'N/A'),
+            'cliente': dados_processo.get('cliente') or dados_processo.get('autor') or 'N/A',
+            'advogado_nome': dados_processo.get('advogado') or 'N/A',
+        }
+        try:
+            resp = requests.post(url, json=payload, timeout=30)
+            nivel = logging.WARNING if resp.status_code >= 300 else logging.INFO
+            logger.log(nivel, f"[CONTRATO-FINANCEIRO] Fluxo retornou {resp.status_code} (CNJ {payload['cnj']}).")
+        except Exception as e:
+            logger.warning(f"[CONTRATO-FINANCEIRO] Falha ao acionar o fluxo: {e}")
 
     def _avisar_canal_cadastro(self, dados_processo: dict) -> None:
         """Logo apos cadastrar: POST no fluxo do Power Automate que publica o aviso em

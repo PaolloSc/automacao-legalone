@@ -178,3 +178,21 @@ def test_reenvio_apos_erro_reabre_com_corpo_novo_e_o_resto_segue_duplicado(c):
     c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": True, "processo_id": 5})
     d = _post(c, contrato_honorarios="outro")  # feito: duplicado, nao reabre
     assert d.status_code == 200 and d.json()["duplicado"] and d.json()["status"] == "feito"
+
+
+def test_contrato_ausente_aciona_fluxo_do_financeiro_so_com_url(monkeypatch):
+    from automacao_legalone_completa import AutomacaoLegalOne
+    chamadas = []
+    monkeypatch.setattr("automacao_legalone_completa.requests.post",
+                        lambda url, json, timeout: chamadas.append((url, json)) or type("R", (), {"status_code": 202})())
+    bot = object.__new__(AutomacaoLegalOne)
+    dados = {"cnj": CNJ, "cliente": "Cliente Ficticio", "advogado": "Advogado Ficticio", "x": "nao vai"}
+    monkeypatch.delenv("FLUXO_PEDIR_CONTRATO_URL", raising=False)
+    bot._pedir_contrato_ao_financeiro(dados)
+    assert chamadas == []
+    monkeypatch.setenv("FLUXO_PEDIR_CONTRATO_URL", "http://flow.teste/contrato")
+    bot._pedir_contrato_ao_financeiro(dados)
+    assert chamadas == [("http://flow.teste/contrato",
+                         {"cnj": CNJ, "cliente": "Cliente Ficticio", "advogado_nome": "Advogado Ficticio"})]
+    monkeypatch.setattr("automacao_legalone_completa.requests.post", lambda *a, **k: 1 / 0)
+    bot._pedir_contrato_ao_financeiro(dados)  # falha do fluxo nao derruba

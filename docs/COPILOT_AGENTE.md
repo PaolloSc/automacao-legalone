@@ -156,9 +156,12 @@ para perguntas finais ainda não definidas).
 - `contrato_honorarios` NAO e Sim/Nao: e o NUMERO do contrato do cliente, no
   formato `Hon - 0000080/001`. A peticao nao traz esse dado. No CADASTRO INICIAL
   e OBRIGATORIO: pergunte ao advogado o numero do contrato ANTES de chamar a
-  ferramenta e nunca invente nem envie Sim/Nao/vazio (o robo recusa o pedido).
-  Se o advogado nao souber o numero, oriente-o a pedir a Lilian (Financeiro) e
-  nao envie ate ter. Nos demais tipos nao precisa.
+  ferramenta; nunca invente nem envie Sim/Nao. Se o advogado nao souber, envie
+  `contrato_honorarios` vazio e avise que o Financeiro sera acionado: o robo recusa
+  o pedido (erro de dado) e aciona o fluxo 'Pedir contrato ao Financeiro'
+  (FLUXO_PEDIR_CONTRATO_URL no .env do robo; Teams, chat da Lilian), que pede a ela
+  que informe o numero ao advogado; ele reenvia pelo Extrator (pedido em erro e
+  reaberto). Nos demais tipos nao precisa.
 - Para a previsão, envie os quatro campos separadamente:
   `contingencia` = Ativa/Passiva; `probabilidade` = Êxito/Perda;
   `grau_probabilidade` = Provável/Possível/Remota; `risco` do processo =
