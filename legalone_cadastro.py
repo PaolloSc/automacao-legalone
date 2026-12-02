@@ -10990,15 +10990,14 @@ class LegalOneCadastro:
 
     def _criar_tarefas_pela_api(self, cnj, tarefas: list[dict]) -> list[dict]:
         from legalone_api_client import LegalOneApiClient
-        from legalone_api_tarefa import criar_tarefas_pos_cadastro
-        from legalone_http_cadastro import buscar_processo
+        from legalone_api_tarefa import buscar_processo_com_espera, criar_tarefas_pos_cadastro
 
         client = LegalOneApiClient.from_env()
         if not cnj or not client.configured:
             logger.warning("   [TAREFA-API] Sem CNJ ou sem chave da API — pulando tarefas.")
             return []
         try:
-            processo = buscar_processo(client, cnj)
+            processo = buscar_processo_com_espera(client, cnj)
         except RuntimeError as e:
             logger.warning(f"   [TAREFA-API] {e} — pulando tarefas.")
             return []

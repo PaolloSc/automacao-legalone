@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from datetime import timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
 TIPO_DIVERSOS = 4    # GET /updateappointmenttasktypes
 STATUS_PENDENTE = 0  # GET /appointmentstasksstatus
+# ponytail: offset fixo (Brasil sem horario de verao desde 2019); ZoneInfo se voltar.
+BRASILIA = timezone(timedelta(hours=-3))
 
 
 def ligada() -> bool:
@@ -38,12 +42,53 @@ def usuario_ativo_por_email(client, email: str) -> int | None:
     return None
 
 
-def _ja_existe(client, descricao: str) -> bool | None:
-    """True/False; None se a API nao respondeu (nao da para conferir)."""
+_NAO_RESPONDEU = object()
+
+
+def _tarefa_existente(client, descricao: str):
+    """Id da tarefa com essa descricao, None se nao ha, _NAO_RESPONDEU se a API falhou.
+    A descricao leva o CNJ, entao nao colide entre processos. Casa tambem com tarefa
+    concluida/cancelada: reprocessar o mesmo CNJ nao recria (intencional). Mudar o
+    texto da descricao no codigo faz recriar para processos ja atendidos."""
     j = client.get_json("tasks", {"$filter": f"description eq '{_aspas(descricao)}'", "$select": "id"})
     if "value" not in (j or {}):
-        return None
-    return bool(j["value"])
+        return _NAO_RESPONDEU
+    return j["value"][0]["id"] if j["value"] else None
+
+
+def _vincular(client, task_id, link_id, link_type) -> dict:
+    s, b = client.post_json(f"tasks/{task_id}/relationships", {"linkId": link_id, "linkType": link_type})
+    if 200 <= s < 300:
+        return {"estado": "OK", "id": task_id, "erro": None}
+    return {"estado": "INCERTO", "id": task_id,
+            "erro": f"tarefa {task_id} sem vinculo ao processo, vincular a mao (HTTP {s}: {str(b)[:200]})"}
+
+
+def _garantir_vinculo(client, task_id, link_id, link_type) -> dict:
+    """Tarefa ja existente: se uma execucao anterior criou mas nao vinculou, vincula agora."""
+    j = client.get_json(f"tasks/{task_id}/relationships")
+    if "value" not in (j or {}):
+        return {"estado": "INCERTO", "id": task_id, "erro": "API nao respondeu ao conferir o vinculo"}
+    if any(r.get("linkId") == link_id and r.get("linkType") == link_type for r in j["value"]):
+        return {"estado": "JA_EXISTE", "id": task_id, "erro": None}
+    return _vincular(client, task_id, link_id, link_type)
+
+
+def _brasilia(dt) -> str:
+    """Com offset explicito: datetime ingenuo e' hora local da maquina; em servidor UTC
+    sem isso a tarefa gravaria 3h deslocada."""
+    return dt.astimezone(BRASILIA).isoformat(timespec="seconds")
+
+
+def buscar_processo_com_espera(client, cnj: str, tentativas: int = 3, espera: float = 5.0) -> dict:
+    """Processo recem-cadastrado pode demorar a aparecer na API."""
+    from legalone_http_cadastro import buscar_processo
+    for i in range(tentativas):
+        proc = buscar_processo(client, cnj)
+        if proc or i == tentativas - 1:
+            return proc
+        time.sleep(espera)
+    return {}
 
 
 def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigation") -> dict:
@@ -55,11 +100,11 @@ def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigatio
       INCERTO  pode ter gravado (nao repetir: duplicaria) ou criou sem vinculo
     """
     desc = tarefa["descricao"]
-    existe = _ja_existe(client, desc)
-    if existe is None:
+    existente = _tarefa_existente(client, desc)
+    if existente is _NAO_RESPONDEU:
         return {"estado": "FALHOU", "id": None, "erro": "API indisponivel para conferir duplicata"}
-    if existe:
-        return {"estado": "JA_EXISTE", "id": None, "erro": None}
+    if existente:
+        return _garantir_vinculo(client, existente, link_id, link_type)
 
     uid = usuario_ativo_por_email(client, tarefa.get("envolvido_email"))
     if not uid:
@@ -70,8 +115,8 @@ def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigatio
         "description": desc,
         "typeId": TIPO_DIVERSOS,
         "status": {"id": STATUS_PENDENTE},
-        "startDateTime": tarefa["inicio"].strftime("%Y-%m-%dT%H:%M:%S"),
-        "endDateTime": tarefa["conclusao"].strftime("%Y-%m-%dT%H:%M:%S"),
+        "startDateTime": _brasilia(tarefa["inicio"]),
+        "endDateTime": _brasilia(tarefa["conclusao"]),
         "participants": [{"contact": {"id": uid},
                           "isResponsible": True, "isExecuter": True, "isRequester": True}],
     }
@@ -82,11 +127,9 @@ def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigatio
         return {"estado": "FALHOU", "id": None, "erro": f"HTTP {status}: {str(body)[:300]}"}
 
     task_id = body.get("id") if isinstance(body, dict) else None
-    s2, b2 = client.post_json(f"tasks/{task_id}/relationships", {"linkId": link_id, "linkType": link_type})
-    if not (200 <= s2 < 300):
-        return {"estado": "INCERTO", "id": task_id,
-                "erro": f"tarefa {task_id} criada sem vinculo (HTTP {s2}: {str(b2)[:200]})"}
-    return {"estado": "OK", "id": task_id, "erro": None}
+    if not task_id:
+        return {"estado": "INCERTO", "id": None, "erro": f"HTTP {status} sem id da tarefa: {str(body)[:200]}"}
+    return _vincular(client, task_id, link_id, link_type)
 
 
 def criar_tarefas_pos_cadastro(client, lawsuit_id: int, tarefas: list[dict]) -> list[dict]:
