@@ -85,10 +85,20 @@ def test_fila_desligada_baixa_definitivo_e_ligada_traz_campos(monkeypatch):
     assert fc.FilaCliente("http://vm", "k").puxar() == []
     assert baixas[0][1]["ok"] is False and baixas[0][1]["definitivo"] is True and "desligada" in baixas[0][1]["erro"]
     monkeypatch.setenv("EXTRATOR_ARQUIVO_ATIVO", "1")
-    monkeypatch.setattr(fc.FilaCliente, "_ler_arquivo", staticmethod(lambda d: ({**d, "cnj": "0000000-00.2026.5.03.0000"}, None)))
+    monkeypatch.setattr(fc.FilaCliente, "_ler_arquivo", staticmethod(lambda d: ({**d, "cnj": "0000000-00.2026.5.03.0000"}, None, False)))
     fila2 = iter([Resp(200, {"id": 8, "dados": dados}), Resp(204)])
     fila = fila2
     itens = fc.FilaCliente("http://vm", "k").puxar()
     assert itens[0]["dados_diretos"]["cnj"] == "0000000-00.2026.5.03.0000"
     fc.FilaCliente("http://vm", "k").baixar({**itens[0], "_ok": {"id": 5}})
     assert baixas[-1][1]["cnj"] == "0000000-00.2026.5.03.0000"
+
+
+def test_cnj_nao_localizado_e_erro_definitivo_e_falha_de_rede_e_transitoria(monkeypatch):
+    with pytest.raises(pa.ErroArquivo, match="CNJ"):
+        pa.preparar({"arquivo": ARQ}, Brain('{"cnj": "NAO LOCALIZADO"}'), "t", baixar=lambda a, t: _docx(["x " * 200]))
+    import extrator_fila_cliente as fc
+    monkeypatch.setenv("EXTRATOR_ARQUIVO_ATIVO", "1")
+    monkeypatch.delenv("AZURE_TENANT_ID", raising=False)  # KeyError = falha de ambiente, nao do arquivo
+    _, erro, definitivo = fc.FilaCliente._ler_arquivo({"arquivo": ARQ})
+    assert erro and definitivo is False

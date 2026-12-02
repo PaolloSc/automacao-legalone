@@ -41,9 +41,9 @@ class FilaCliente:
             p = r.json()
             dados = p["dados"]
             if dados.get("arquivo"):
-                dados, erro = self._ler_arquivo(dados)
-                if erro:  # arquivo ruim/desligado: repetir nao resolve
-                    self.baixar({"fila_id": p["id"], "_erro": erro, "_definitivo": True})
+                dados, erro, definitivo = self._ler_arquivo(dados)
+                if erro:  # definitivo: arquivo ruim/desligado; senao falha transitoria (retry da fila)
+                    self.baixar({"fila_id": p["id"], "_erro": erro, "_definitivo": definitivo})
                     continue
             itens.append({
                 "subject": f"[FILA] pedido {p['id']} CNJ {dados.get('cnj', '?')}",
@@ -58,7 +58,7 @@ class FilaCliente:
         """Peticao em arquivo (SharePoint): o robo le e extrai. Desligado por padrao ate a fatia do
         cartao de aprovacao (EXTRATOR_ARQUIVO_ATIVO=1); ligado antes disso cadastraria sem conferencia."""
         if os.getenv("EXTRATOR_ARQUIVO_ATIVO") != "1":
-            return dados, "leitura de peticao em arquivo ainda desligada no robo"
+            return dados, "leitura de peticao em arquivo ainda desligada no robo", True
         try:
             import peticao_arquivo
             from claude_brain import get_brain
@@ -67,12 +67,12 @@ class FilaCliente:
                 data={"grant_type": "client_credentials", "client_id": os.environ["AZURE_CLIENT_ID"],
                       "client_secret": os.environ["AZURE_CLIENT_SECRET"],
                       "scope": "https://graph.microsoft.com/.default"}, timeout=30).json()["access_token"]
-            return peticao_arquivo.preparar(dados, get_brain(), tok), None
+            return peticao_arquivo.preparar(dados, get_brain(), tok), None, False
         except peticao_arquivo.ErroArquivo as e:
-            return dados, str(e)
+            return dados, str(e), True
         except Exception as e:  # noqa: BLE001 - qualquer falha vira erro do pedido, nunca derruba o robo
             logger.exception("[FILA] falha lendo o arquivo")
-            return dados, f"falha ao ler o arquivo: {e}"[:300]
+            return dados, f"falha ao ler o arquivo: {e}"[:300], False  # transitoria: volta pelo retry da fila
 
     def baixar(self, email_data: dict) -> None:
         """Pedido sem '_ok' conta como erro (processar_email registra o motivo em '_erro')."""

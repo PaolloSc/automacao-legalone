@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 from pathlib import Path
 
 import requests
@@ -75,5 +76,7 @@ def preparar(dados: dict, brain, token: str, baixar=baixar_do_sharepoint) -> dic
     texto = texto_do_arquivo(baixar(arq, token), arq.get("nome", ""))
     campos = extrair_campos(texto, dados, brain)
     campos.update({k: v for k, v in dados.items() if k in INFORMADOS and v})  # o advogado manda
+    if len(re.sub(r"\D", "", str(campos.get("cnj") or ""))) != 20:
+        raise ErroArquivo("nao achei o numero CNJ na peticao; informe o CNJ ou mande outro arquivo")
     campos["arquivo"] = arq
     return campos
