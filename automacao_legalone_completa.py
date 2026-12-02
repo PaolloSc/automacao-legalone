@@ -1298,15 +1298,17 @@ class AutomacaoLegalOne:
         url = os.getenv('FLUXO_PEDIR_CONTRATO_URL')
         if not url:
             return
-        payload = {
-            'cnj': dados_processo.get('cnj', 'N/A'),
-            'cliente': dados_processo.get('cliente') or dados_processo.get('autor') or 'N/A',
-            'advogado_nome': dados_processo.get('advogado') or 'N/A',
-        }
+        cnj = dados_processo.get('cnj', 'N/A')
+        cliente = dados_processo.get('cliente') or dados_processo.get('autor') or 'N/A'
+        advogado = dados_processo.get('advogado') or 'N/A'
+        # O fluxo so repassa 'texto' ao Teams (sem expressoes la): a mensagem nasce aqui.
+        texto = (f"Pedido de contrato de honorários. Processo {cnj} · Cliente {cliente} · "
+                 f"Advogado: {advogado}. O contrato não foi informado no pedido; pode informar o número "
+                 "(formato Hon - 0000080/001) ao advogado? Ele reenvia pelo Extrator.")
         try:
-            resp = requests.post(url, json=payload, timeout=30)
+            resp = requests.post(url, json={'texto': texto}, timeout=30)
             nivel = logging.WARNING if resp.status_code >= 300 else logging.INFO
-            logger.log(nivel, f"[CONTRATO-FINANCEIRO] Fluxo retornou {resp.status_code} (CNJ {payload['cnj']}).")
+            logger.log(nivel, f"[CONTRATO-FINANCEIRO] Fluxo retornou {resp.status_code} (CNJ {cnj}).")
         except Exception as e:
             logger.warning(f"[CONTRATO-FINANCEIRO] Falha ao acionar o fluxo: {e}")
 

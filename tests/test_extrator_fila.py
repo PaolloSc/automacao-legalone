@@ -192,7 +192,10 @@ def test_contrato_ausente_aciona_fluxo_do_financeiro_so_com_url(monkeypatch):
     assert chamadas == []
     monkeypatch.setenv("FLUXO_PEDIR_CONTRATO_URL", "http://flow.teste/contrato")
     bot._pedir_contrato_ao_financeiro(dados)
-    assert chamadas == [("http://flow.teste/contrato",
-                         {"cnj": CNJ, "cliente": "Cliente Ficticio", "advogado_nome": "Advogado Ficticio"})]
+    assert [u for u, _ in chamadas] == ["http://flow.teste/contrato"]
+    corpo = chamadas[0][1]
+    assert list(corpo) == ["texto"]
+    assert CNJ in corpo["texto"] and "Cliente Ficticio" in corpo["texto"] and "Advogado Ficticio" in corpo["texto"]
+    assert "Hon - 0000080/001" in corpo["texto"] and "nao vai" not in corpo["texto"]
     monkeypatch.setattr("automacao_legalone_completa.requests.post", lambda *a, **k: 1 / 0)
     bot._pedir_contrato_ao_financeiro(dados)  # falha do fluxo nao derruba
