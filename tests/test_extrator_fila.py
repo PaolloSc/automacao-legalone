@@ -220,3 +220,12 @@ def test_baixa_grava_o_cnj_extraido_do_arquivo(c):
     c.post("/v1/fila/proximo", headers=R)
     c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": True, "processo_id": 5, "cnj": CNJ})
     assert c.get(f"/v1/pedidos/{pid}", headers=P).json()["cnj"] == "00000000020265030000"
+
+
+def test_contrato_dentro_de_outros_dados_conta_como_informado():
+    from automacao_legalone_completa import AutomacaoLegalOne as A
+    assert A._falta_contrato_honorarios({"outros_dados": {"contrato_honorarios": "Hon - 0000080/001"}}, "CADASTRO_INICIAL") is False
+    assert A._falta_contrato_honorarios({"contrato_honorarios": "Hon - 1"}, "CADASTRO_INICIAL") is False
+    assert A._falta_contrato_honorarios({"outros_dados": {"contrato_honorarios": " "}}, "CADASTRO_INICIAL") is True
+    assert A._falta_contrato_honorarios({}, "CADASTRO_INICIAL") is True
+    assert A._obter_outro_dado({"outros_dados": {"contrato_honorarios": "Hon - 1"}}, "contrato_honorarios") == "Hon - 1"
