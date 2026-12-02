@@ -10999,6 +10999,12 @@ class LegalOneCadastro:
         repete (duplicaria a tarefa)."""
         cnj = dados_processo.get('cnj')
         tarefas = self._montar_tarefas_pos_cadastro(dados_processo)
+        import legalone_api_tarefa
+        if legalone_api_tarefa.ligada():
+            # Decisao de 02/12/2026: duas tarefas pela API oficial, sem etapas e sem
+            # cair no form interno/navegador (que fariam o formato antigo).
+            self._criar_tarefas_pela_api(cnj, tarefas)
+            return
         if cnj and self.garantir_sessao_ativa():
             from legalone_http_cadastro import criar_tarefa_http
             r = criar_tarefa_http(
@@ -11023,6 +11029,24 @@ class LegalOneCadastro:
         # trocar por etapas no navegador se o form interno falhar com frequencia.
         for tarefa in tarefas:
             self._criar_uma_tarefa(tarefa)
+
+    def _criar_tarefas_pela_api(self, cnj, tarefas: list[dict]) -> list[dict]:
+        from legalone_api_client import LegalOneApiClient
+        from legalone_api_tarefa import buscar_processo_com_espera, criar_tarefas_pos_cadastro
+
+        client = LegalOneApiClient.from_env()
+        if not cnj or not client.configured:
+            logger.warning("   [TAREFA-API] Sem CNJ ou sem chave da API — pulando tarefas.")
+            return []
+        try:
+            processo = buscar_processo_com_espera(client, cnj)
+        except RuntimeError as e:
+            logger.warning(f"   [TAREFA-API] {e} — pulando tarefas.")
+            return []
+        if not processo:
+            logger.warning(f"   [TAREFA-API] Processo {cnj} nao encontrado na API — pulando tarefas.")
+            return []
+        return criar_tarefas_pos_cadastro(client, processo['id'], tarefas)
 
     def _montar_tarefa_correcao(self, dados_correcao: dict, agora: datetime | None = None) -> dict:
         """A partir do e-mail 'LegalOne - Correcao Necessaria' (disparado pelo
