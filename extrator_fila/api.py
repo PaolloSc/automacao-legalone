@@ -73,7 +73,8 @@ def health():
 
 @app.post("/v1/pedidos", dependencies=[produtor])
 async def criar(request: Request, response: Response):
-    if int(request.headers.get("content-length") or 0) > MAX_CORPO:
+    cl = request.headers.get("content-length") or "0"
+    if cl.isdigit() and int(cl) > MAX_CORPO:
         raise HTTPException(413, "corpo grande demais")
     bruto = await request.body()
     if len(bruto) > MAX_CORPO:

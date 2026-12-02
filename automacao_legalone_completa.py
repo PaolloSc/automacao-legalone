@@ -1407,12 +1407,12 @@ class AutomacaoLegalOne:
             return False, f"Falha no Outlook Desktop: {e}"
 
     def _enviar_email_erro(self, email_data: dict, dados_processo: dict) -> None:
+        """Envia email de notificação de erro com fallback automático."""
         # Pedido da fila: so avisa o advogado na ultima tentativa (ou erro de dado, que nao repete).
         if (email_data or {}).get('fila_id') and not (
                 email_data.get('_definitivo') or email_data.get('_fila_final')):
             logger.info("[EMAIL-ERRO] Pedido da fila vai tentar de novo; e-mail de erro so na ultima tentativa.")
             return
-        """Envia email de notificação de erro com fallback automático."""
         notificacao = self._montar_notificacao_erro(email_data, dados_processo)
         tentativas = [
             ("Graph", self._enviar_email_erro_graph),
