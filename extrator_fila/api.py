@@ -189,9 +189,10 @@ async def baixa(pid: int, request: Request):
     try:
         if corpo.get("ok"):
             cur = con.execute(
-                "UPDATE pedidos SET status='feito', erro=NULL, processo_id=?, atualizado_em=?"
+                "UPDATE pedidos SET status='feito', erro=NULL, processo_id=?, atualizado_em=?,"
+                " cnj=CASE WHEN cnj='' THEN ? ELSE cnj END"
                 " WHERE id=? AND status='processando'",
-                (str(corpo.get("processo_id") or "") or None, agora, pid))
+                (str(corpo.get("processo_id") or "") or None, agora, _digitos(corpo.get("cnj")), pid))
         else:
             cur = con.execute(
                 "UPDATE pedidos SET status='erro', tentativas=CASE WHEN ? THEN ? ELSE tentativas+1 END,"

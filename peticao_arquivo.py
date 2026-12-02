@@ -1,0 +1,79 @@
+"""Peticao em arquivo (SharePoint) -> campos do cadastro, no robo (sem limite de 30k e sem Copilot Credits).
+
+preparar(dados) recebe o pedido da fila com "arquivo" {drive_id,item_id,nome}, baixa via Graph, tira o
+texto (docx/pdf com texto), pede ao claude_brain os campos (mesmas regras do agente, prompts/extracao_peticao.md)
+e devolve os dados prontos. O que o advogado informou (tipo_cadastro, contrato_honorarios, advogado, ...) prevalece.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+from pathlib import Path
+
+import requests
+
+logger = logging.getLogger(__name__)
+PROMPT = Path(__file__).with_name("prompts") / "extracao_peticao.md"
+MAX_CHARS = 600_000      # ~150k tokens; peticao maior que isso e cortada (aviso no log)
+MIN_CHARS = 200          # abaixo disso o PDF e imagem (escaneado): fica para depois (OCR)
+GRAPH = "https://graph.microsoft.com/v1.0"
+INFORMADOS = ("tipo_cadastro", "contrato_honorarios", "advogado", "incluir_relatorio", "revisao")
+
+
+class ErroArquivo(Exception):
+    """Erro que repetir nao resolve (arquivo ruim): baixa definitiva e aviso ao advogado."""
+
+
+def baixar_do_sharepoint(arquivo: dict, token: str) -> bytes:
+    url = f"{GRAPH}/drives/{arquivo['drive_id']}/items/{arquivo['item_id']}/content"
+    r = requests.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=60)
+    if r.status_code in (401, 403, 404):
+        raise ErroArquivo(f"nao consegui ler o arquivo no SharePoint (HTTP {r.status_code})")
+    r.raise_for_status()
+    return r.content
+
+
+def texto_do_arquivo(conteudo: bytes, nome: str) -> str:
+    ext = (nome or "").lower().rsplit(".", 1)[-1]
+    if ext == "docx":
+        from docx import Document
+        d = Document(io.BytesIO(conteudo))
+        partes = [p.text for p in d.paragraphs]
+        for t in d.tables:
+            partes += [c.text for row in t.rows for c in row.cells]
+        texto = "\n".join(partes)
+    elif ext == "pdf":
+        from pypdf import PdfReader
+        texto = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(conteudo)).pages)
+    else:
+        raise ErroArquivo(f"formato .{ext} nao suportado (mande PDF ou DOCX)")
+    if len(texto.strip()) < MIN_CHARS:
+        raise ErroArquivo("o arquivo nao tem texto legivel (PDF escaneado?). Mande um arquivo com texto")
+    return texto
+
+
+def extrair_campos(texto: str, informados: dict, brain) -> dict:
+    if len(texto) > MAX_CHARS:
+        logger.warning("[ARQUIVO] texto com %d caracteres; cortado em %d", len(texto), MAX_CHARS)
+        texto = texto[:MAX_CHARS]
+    dica = {k: v for k, v in informados.items() if k in INFORMADOS and v}
+    prompt = f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n\nTEXTO DA PECA:\n{texto}"
+    bruto = brain.ask(prompt, system=PROMPT.read_text(encoding="utf-8"))
+    i, j = bruto.find("{"), bruto.rfind("}")
+    try:
+        campos = json.loads(bruto[i:j + 1])
+    except ValueError:
+        raise ErroArquivo("a extracao nao devolveu JSON valido")
+    if not isinstance(campos, dict):
+        raise ErroArquivo("a extracao nao devolveu um objeto")
+    return campos
+
+
+def preparar(dados: dict, brain, token: str, baixar=baixar_do_sharepoint) -> dict:
+    arq = dados["arquivo"]
+    texto = texto_do_arquivo(baixar(arq, token), arq.get("nome", ""))
+    campos = extrair_campos(texto, dados, brain)
+    campos.update({k: v for k, v in dados.items() if k in INFORMADOS and v})  # o advogado manda
+    campos["arquivo"] = arq
+    return campos

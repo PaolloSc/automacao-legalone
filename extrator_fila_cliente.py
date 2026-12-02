@@ -40,6 +40,11 @@ class FilaCliente:
                 break
             p = r.json()
             dados = p["dados"]
+            if dados.get("arquivo"):
+                dados, erro = self._ler_arquivo(dados)
+                if erro:  # arquivo ruim/desligado: repetir nao resolve
+                    self.baixar({"fila_id": p["id"], "_erro": erro, "_definitivo": True})
+                    continue
             itens.append({
                 "subject": f"[FILA] pedido {p['id']} CNJ {dados.get('cnj', '?')}",
                 "sender": "extrator-fila", "received_time": "", "body": "",
@@ -48,12 +53,35 @@ class FilaCliente:
             })
         return itens
 
+    @staticmethod
+    def _ler_arquivo(dados: dict):
+        """Peticao em arquivo (SharePoint): o robo le e extrai. Desligado por padrao ate a fatia do
+        cartao de aprovacao (EXTRATOR_ARQUIVO_ATIVO=1); ligado antes disso cadastraria sem conferencia."""
+        if os.getenv("EXTRATOR_ARQUIVO_ATIVO") != "1":
+            return dados, "leitura de peticao em arquivo ainda desligada no robo"
+        try:
+            import peticao_arquivo
+            from claude_brain import get_brain
+            tok = requests.post(
+                f"https://login.microsoftonline.com/{os.environ['AZURE_TENANT_ID']}/oauth2/v2.0/token",
+                data={"grant_type": "client_credentials", "client_id": os.environ["AZURE_CLIENT_ID"],
+                      "client_secret": os.environ["AZURE_CLIENT_SECRET"],
+                      "scope": "https://graph.microsoft.com/.default"}, timeout=30).json()["access_token"]
+            return peticao_arquivo.preparar(dados, get_brain(), tok), None
+        except peticao_arquivo.ErroArquivo as e:
+            return dados, str(e)
+        except Exception as e:  # noqa: BLE001 - qualquer falha vira erro do pedido, nunca derruba o robo
+            logger.exception("[FILA] falha lendo o arquivo")
+            return dados, f"falha ao ler o arquivo: {e}"[:300]
+
     def baixar(self, email_data: dict) -> None:
         """Pedido sem '_ok' conta como erro (processar_email registra o motivo em '_erro')."""
         ok = email_data.get("_ok")
         corpo = ({"ok": True, "processo_id": ok.get("id")} if ok else
                  {"ok": False, "erro": email_data.get("_erro") or "falhou; ver log do robo",
                   "definitivo": bool(email_data.get("_definitivo"))})
+        if ok and (email_data.get("dados_diretos") or {}).get("arquivo"):
+            corpo["cnj"] = email_data["dados_diretos"].get("cnj")  # veio da extracao do arquivo
         try:
             r = requests.post(f"{self.url}/v1/fila/{email_data['fila_id']}/baixa",
                               headers=self.h, json=corpo, timeout=30)

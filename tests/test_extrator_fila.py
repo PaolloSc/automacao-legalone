@@ -213,3 +213,10 @@ def test_pedido_com_arquivo_do_sharepoint_nao_exige_cnj_e_dedup_pelo_item(c):
     assert c.post("/v1/pedidos", headers=P, json={"arquivo": {"drive_id": "d"}}).status_code == 422
     assert c.post("/v1/pedidos", headers=P, json={"arquivo": arq, "cnj": "123"}).status_code == 422
     assert c.post("/v1/pedidos", headers=P, json={"tipo_cadastro": "x"}).status_code == 422  # sem cnj e sem arquivo
+
+
+def test_baixa_grava_o_cnj_extraido_do_arquivo(c):
+    pid = c.post("/v1/pedidos", headers=P, json={"arquivo": {"drive_id": "d", "item_id": "i"}}).json()["id"]
+    c.post("/v1/fila/proximo", headers=R)
+    c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": True, "processo_id": 5, "cnj": CNJ})
+    assert c.get(f"/v1/pedidos/{pid}", headers=P).json()["cnj"] == "00000000020265030000"

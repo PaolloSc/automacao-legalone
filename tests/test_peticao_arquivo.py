@@ -1,0 +1,94 @@
+"""Peticao em arquivo: so dados ficticios; Claude e Graph simulados."""
+import io
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest
+from docx import Document
+
+import peticao_arquivo as pa
+
+ARQ = {"drive_id": "d", "item_id": "i", "nome": "2023.02.06 Peticao inicial.docx"}
+
+
+def _docx(paragrafos):
+    d = Document()
+    for p in paragrafos:
+        d.add_paragraph(p)
+    b = io.BytesIO()
+    d.save(b)
+    return b.getvalue()
+
+
+class Brain:
+    def __init__(self, resp):
+        self.resp, self.visto = resp, None
+
+    def ask(self, prompt, system=None):
+        self.visto = (prompt, system)
+        return self.resp
+
+
+def test_docx_longo_acima_de_30k_e_lido_inteiro_e_informado_prevalece():
+    longo = ["Processo 0000000-00.2026.5.03.0000. Contestacao de Empresa Ficticia Ltda."] + ["preenchimento ficticio " * 5] * 400
+    assert sum(map(len, longo)) > 30_000
+    brain = Brain('```json\n{"cnj": "0000000-00.2026.5.03.0000", "cliente": "Empresa Ficticia Ltda", "tipo_cadastro": "RECURSO", "contingencia": "Passiva"}\n```')
+    dados = {"arquivo": ARQ, "tipo_cadastro": "CADASTRO INICIAL", "contrato_honorarios": "Hon - 0000080/001"}
+    out = pa.preparar(dados, brain, "tok", baixar=lambda a, t: _docx(longo))
+    assert out["cnj"] == "0000000-00.2026.5.03.0000" and out["cliente"] == "Empresa Ficticia Ltda"
+    assert out["tipo_cadastro"] == "CADASTRO INICIAL" and out["contrato_honorarios"] == "Hon - 0000080/001"  # advogado manda
+    assert out["arquivo"] == ARQ
+    assert "preenchimento ficticio" in brain.visto[0] and "Contestacao" in brain.visto[0]
+    assert "regra de polo" in brain.visto[1].lower() or "polo" in brain.visto[1].lower()
+
+
+def test_erros_que_repetir_nao_resolve():
+    with pytest.raises(pa.ErroArquivo, match="nao suportado"):
+        pa.texto_do_arquivo(b"x", "peca.xyz")
+    with pytest.raises(pa.ErroArquivo, match="sem texto|nao tem texto"):
+        pa.texto_do_arquivo(_docx(["curto"]), "a.docx")
+    with pytest.raises(pa.ErroArquivo, match="JSON"):
+        pa.extrair_campos("t" * 300, {}, Brain("nao sei"))
+
+
+def test_baixar_do_sharepoint_traduz_acesso_negado(monkeypatch):
+    class R:
+        status_code = 403
+    monkeypatch.setattr(pa.requests, "get", lambda *a, **k: R())
+    with pytest.raises(pa.ErroArquivo, match="HTTP 403"):
+        pa.baixar_do_sharepoint(ARQ, "tok")
+
+
+def test_fila_desligada_baixa_definitivo_e_ligada_traz_campos(monkeypatch):
+    import extrator_fila_cliente as fc
+
+    class Resp:
+        def __init__(self, st, c=None):
+            self.status_code, self._c, self.text = st, c, ""
+
+        def json(self):
+            return self._c
+
+    dados = {"arquivo": ARQ, "tipo_cadastro": "CADASTRO INICIAL"}
+    fila = iter([Resp(200, {"id": 7, "dados": dados}), Resp(204)])
+    baixas = []
+
+    def post(url, **k):
+        if url.endswith("proximo"):
+            return next(fila)
+        baixas.append((url, k["json"]))
+        return Resp(200)
+    monkeypatch.setattr(fc.requests, "post", post)
+    monkeypatch.delenv("EXTRATOR_ARQUIVO_ATIVO", raising=False)
+    assert fc.FilaCliente("http://vm", "k").puxar() == []
+    assert baixas[0][1]["ok"] is False and baixas[0][1]["definitivo"] is True and "desligada" in baixas[0][1]["erro"]
+    monkeypatch.setenv("EXTRATOR_ARQUIVO_ATIVO", "1")
+    monkeypatch.setattr(fc.FilaCliente, "_ler_arquivo", staticmethod(lambda d: ({**d, "cnj": "0000000-00.2026.5.03.0000"}, None)))
+    fila2 = iter([Resp(200, {"id": 8, "dados": dados}), Resp(204)])
+    fila = fila2
+    itens = fc.FilaCliente("http://vm", "k").puxar()
+    assert itens[0]["dados_diretos"]["cnj"] == "0000000-00.2026.5.03.0000"
+    fc.FilaCliente("http://vm", "k").baixar({**itens[0], "_ok": {"id": 5}})
+    assert baixas[-1][1]["cnj"] == "0000000-00.2026.5.03.0000"
