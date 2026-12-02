@@ -68,13 +68,21 @@ def _normalizar_posicao(posicao: str) -> str:
     return _POSICAO_TRABALHISTA_PARA_GENERICA.get(chave, posicao)
 
 
-_POSICAO_OPOSTA = {"Réu": "Autor", "Autor": "Réu"}
+# Pares de polo da LitigationParticipantPositions real; chave/valor sem acento.
+_PARES_POSICAO = [
+    ("Autor", "Réu"), ("Exequente", "Executado"), ("Reclamante", "Reclamada"),
+    ("Requerente", "Requerido"), ("Recorrente", "Recorrido"),
+]
+_POSICAO_OPOSTA = {}
+for _a, _b in _PARES_POSICAO:
+    _POSICAO_OPOSTA[_normalize(_a)] = _b
+    _POSICAO_OPOSTA[_normalize(_b)] = _a
 
 
 def _posicao_contrario(dados: dict) -> str:
     """O contrario fica no polo oposto ao do cliente."""
     posicao_cliente = _normalizar_posicao(_posicao_cliente(dados))
-    return _POSICAO_OPOSTA.get(posicao_cliente, posicao_cliente)
+    return _POSICAO_OPOSTA.get(_normalize(posicao_cliente), posicao_cliente)
 
 
 def _posicao_cliente(dados: dict) -> str:
@@ -181,7 +189,9 @@ def build_participants(dados: dict, resolver) -> list[dict]:
         if contact_id:
             participant = {
                 "contactId": contact_id,
-                "isMainParticipant": False,
+                # Central de Solucoes: "contrario principal" e' obrigatorio; no
+                # tenant real, False gera "registro nao encontrado ... 'contrario'".
+                "isMainParticipant": True,
                 "type": "OtherParty",
             }
             position_id = resolver.resolve_posicao(_posicao_contrario(dados))
@@ -405,6 +415,9 @@ def build_appeal_payload(
     payload.pop("originOfficeId", None)
     payload.pop("natureId", None)
     payload.pop("phaseId", None)
+    # AppealModel tambem nao tem MonetaryAmountType (tenant real, 21/10/2026).
+    payload.pop("MonetaryAmountType", None)
+    payload.pop("monetaryAmount", None)
     payload["relatedLitigationType"] = "Lawsuit"
     payload["relatedLitigationId"] = related_lawsuit_id
     return payload

@@ -191,3 +191,58 @@ def test_arquivar_processo_falha_http_retorna_erro():
     res = cad.arquivar_processo(408, {"status": "Encerrado"})
     assert res["sucesso"] is False
     assert "400" in str(res["erro"])
+
+
+BLOQUEIO_HONORARIO = (
+    "Não foi possível salvar a pasta de Processo pela API, pois a configuração "
+    "que torna a negociação do contrato de honorário obrigatória está selecionada."
+)
+
+
+@responses.activate
+def test_cadastrar_bloqueio_honorario_aparece_no_erro():
+    """Corpo 400 real do tenant do escritório (21/10/2026): a mensagem do
+    honorário vem como 3º detalhe e nao pode se perder no erro retornado."""
+    _add_token()
+    _add_system_tables()
+    responses.add(
+        responses.POST,
+        f"{BASE}/Lawsuits",
+        json={"error": {
+            "code": "Validation",
+            "message": "Existem erros de validação para os dados informados.",
+            "target": "lawsuitModel",
+            "details": [
+                {"code": "NullValue", "target": "costCenters",
+                 "message": "Não foi encontrado o registro com o id informado no campo 'costCenters'."},
+                {"code": "NullValue", "target": "contrario",
+                 "message": "Não foi encontrado o registro com o id informado no campo 'contrario'."},
+                {"code": "", "message": BLOQUEIO_HONORARIO},
+            ],
+        }},
+        status=400,
+    )
+    res = _make().cadastrar_processo({"cnj": "0010307-23.2026.5.03.0089", "natureza": "Trabalhista"})
+    assert res["sucesso"] is False
+    assert res["id"] is None
+    assert "honorário" in res["erro"]
+
+
+@responses.activate
+def test_cadastrar_processo_envia_customfields_obrigatorios():
+    """GET /customfieldsdefinitions (21/10/2026): so 2 campos de lista sao
+    obrigatorios no tenant: 3668 Datacloud configurado? e 3674 Voce cadastrou
+    o Centro de Custo? (7 e 11 = 'Sim')."""
+    import json as _json
+    _add_token()
+    _add_system_tables()
+    responses.add(responses.POST, f"{BASE}/Lawsuits", json={"id": 1}, status=201)
+    responses.add(responses.POST, f"{BASE}/Appeals", json={"id": 2}, status=201)
+    cad = _make()
+    cad.cadastrar_processo({"cnj": "0010307-23.2026.5.03.0089"})
+    cad.cadastrar_recurso({"cnj": "0010307-23.2026.5.03.0089"}, related_lawsuit_id=1)
+    posts = [c.request for c in responses.calls if c.request.method == "POST" and c.request.url.endswith(("/Lawsuits", "/Appeals"))]
+    assert len(posts) == 2
+    for req in posts:
+        cf = {x["customFieldId"]: x["listItemIdValue"] for x in _json.loads(req.body)["customFields"]}
+        assert cf == {3668: 7, 3674: 11}

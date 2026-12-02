@@ -143,7 +143,7 @@ def test_build_participants_falls_back_to_name_without_document():
         "contactId": 100, "isMainParticipant": True, "type": "Customer", "positionId": 2,
     }
     assert parts[1] == {
-        "contactId": 200, "isMainParticipant": False, "type": "OtherParty", "positionId": 1,
+        "contactId": 200, "isMainParticipant": True, "type": "OtherParty", "positionId": 1,
     }
 
 
@@ -410,3 +410,19 @@ def test_build_appeal_payload_links_to_related_lawsuit():
     assert "originOfficeId" not in payload
     assert "natureId" not in payload
     assert "phaseId" not in payload
+
+
+def test_posicao_contrario_pares_alem_de_reu_autor():
+    from legalone_api_payload import _posicao_contrario
+    assert _posicao_contrario({"posicao": "Executado"}) == "Exequente"
+    assert _posicao_contrario({"posicao": "Exequente"}) == "Executado"
+    assert _posicao_contrario({"posicao": "Reclamado"}) == "Autor"
+    assert _posicao_contrario({"posicao": "Réu"}) == "Autor"
+
+
+def test_appeal_payload_sem_monetary_amount_type():
+    """AppealModel nao tem MonetaryAmountType (tenant real, 21/10/2026)."""
+    from legalone_api_payload import build_appeal_payload
+    p = build_appeal_payload({"cnj": "1", "valor_causa": "R$ 10,00"}, FakeResolver(), related_lawsuit_id=1)
+    assert "MonetaryAmountType" not in p and "monetaryAmountType" not in p
+    assert "monetaryAmount" not in p

@@ -14,6 +14,7 @@ import smtplib
 import subprocess
 import traceback
 import unicodedata
+from html import escape as _html_escape
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from datetime import datetime, timedelta, timezone
@@ -755,7 +756,9 @@ class AutomacaoLegalOne:
                     )
 
                 # Fallback: usa extrator enhanced se faltar CNJ ou dados principais
-                if self.forms_extractor_enhanced and (
+                eh_contato = str(dados_processo.get('tipo_entidade') or '').upper() in (
+                    'PESSOA FISICA', 'PESSOA JURIDICA')  # Forms de contato nao tem CNJ
+                if self.forms_extractor_enhanced and not eh_contato and (
                     not dados_processo.get('cnj') or not dados_processo.get('outros_dados')
                 ):
                     if modulo_mapeamento != 'forms_mapping':
@@ -909,6 +912,12 @@ class AutomacaoLegalOne:
             for _campo_nome in ('cliente', 'contrario', 'autor', 'reu'):
                 if dados_processo.get(_campo_nome):
                     dados_processo[_campo_nome] = _titulo_pt(dados_processo[_campo_nome])
+
+            # Forms civel de Pessoa Fisica/Juridica nao tem CNJ: e' a etapa de
+            # editar contatos, nao cadastro de processo.
+            if str(dados_processo.get('tipo_entidade') or '').upper() in ('PESSOA FISICA', 'PESSOA JURIDICA'):
+                self._processar_contato(email_data, dados_processo)
+                return
 
             if not cnj_valido(dados_processo.get('cnj')):
                 logger.error(
@@ -1131,6 +1140,40 @@ class AutomacaoLegalOne:
                 },
             )
 
+    def _processar_contato(self, email_data, dados):
+        """Etapa 'editar contatos' (Forms PF/PJ) pela API oficial: completa ou cria."""
+        from legalone_api_contato import atualizar_contato, extrair_endereco_brain
+
+        if not dados.get('nome'):
+            dados['nome'] = self._obter_outro_dado(
+                dados, 'Razão social', 'Razao social', 'Nome empresarial', 'Nome da empresa', 'Nome')
+        if dados.get('nome'):
+            dados['nome'] = _titulo_pt(dados['nome'])
+        extrator = extrair_endereco_brain(self.brain) if self.brain else None
+        r = atualizar_contato(self._get_cad_api().client, dados, extrator)
+        if not r['sucesso']:
+            self.stats['erros'] += 1
+            logger.error(f"\n[ERRO] [CONTATO] {r['erro']}")
+            self.salvar_log_erro(email_data, {**dados, 'motivo_falha_legalone': r['erro']})
+            return
+        logger.info(f"\n[OK] CONTATO {'CRIADO' if r['criado'] else 'ATUALIZADO'} (id {r['id']})")
+        nome = dados.get('nome') or dados.get('cpf') or dados.get('cnpj')
+        linhas = [f"Contato: {nome} (id {r['id']})", f"Forms: {email_data.get('forms_link', 'N/A')}",
+                  "", "Gravado:", *(f"- {g}" for g in r['gravados'] or ['nada novo']),
+                  "", "Avisos (nada foi apagado ou sobrescrito):", *(f"- {a}" for a in r['avisos'] or ['nenhum'])]
+        texto = "\n".join(linhas)
+        destinatarios = list(self._destinatarios_erro())
+        respondente = self._email_do_respondente(email_data)
+        if respondente and respondente.lower() not in {d.lower() for d in destinatarios}:
+            destinatarios.append(respondente)
+        self._enviar_notificacao({
+            'cnj': 'N/A',
+            'subject': f"[OK CONTATO] {nome} — {'criado' if r['criado'] else 'atualizado'}"
+                       + (f" ({len(r['avisos'])} aviso(s))" if r['avisos'] else ""),
+            'text': texto, 'html': "<pre>" + _html_escape(texto) + "</pre>",
+            'to': destinatarios, 'cc': [],
+        })
+
     def salvar_log_sucesso(self, email_data, dados_processo):
         """Salva log de sucesso"""
         try:
@@ -1255,7 +1298,7 @@ class AutomacaoLegalOne:
             logger.warning("[TEAMS] Advogado responsavel nao resolvido — pulando notificacao.")
             return
         nome, email = responsavel
-        maria_email = equipe.EQUIPE['Maria Karolyne Moraes Malard']
+        maria_email = os.getenv('TEAMS_REVISOR_EMAIL', 'atendimento@carvalhofurtadoadv.com.br')  # segundo card (antes: Maria)
 
         payload = _montar_payload_teams_validacao(dados_processo, nome, email, maria_email)
         try:
@@ -1482,15 +1525,16 @@ class AutomacaoLegalOne:
                 cc.append(copia)
                 logger.info(f"[EMAIL-OK] trabalhista — copiando: {copia}")
 
-        notificacao = {
+        self._enviar_notificacao({
             'cnj': cnj,
             'subject': rotulos['assunto'],
             'text': texto,
             'html': html,
             'to': destinatarios,
             'cc': cc,
-        }
+        })
 
+    def _enviar_notificacao(self, notificacao: dict) -> None:
         tentativas = [
             ("Graph", self._enviar_email_erro_graph),
             ("SMTP", self._enviar_email_erro_smtp),

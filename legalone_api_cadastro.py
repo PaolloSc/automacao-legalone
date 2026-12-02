@@ -33,8 +33,27 @@ STATIC_MAP: dict = {
     "result_reason": {},
 }
 
+# GET /customfieldsdefinitions (21/10/2026): unicos campos de lista com
+# required=true no tenant. 7 e 11 = "Sim" (GET .../{id}/options). Processos
+# reais respondem "Sim" em 141/145 dos casos.
+CUSTOM_FIELDS_OBRIGATORIOS = [
+    {"customFieldId": 3668, "listItemIdValue": 7},   # Datacloud configurado?
+    {"customFieldId": 3674, "listItemIdValue": 11},  # Voce cadastrou o Centro de Custo?
+]
+
 LAWSUITS_PATH = "Lawsuits"
 APPEALS_PATH = "Appeals"
+
+
+
+def _erro_http(status, body) -> str:
+    """Erro legivel: lista as mensagens de error.details (a API devolve cada
+    regra violada la, e cortar o dict em N chars perdia as ultimas)."""
+    try:
+        msgs = [d["message"].strip() for d in body["error"]["details"] if d.get("message")]
+    except (KeyError, TypeError, AttributeError):
+        msgs = []
+    return f"HTTP {status}: " + (" | ".join(msgs) if msgs else str(body)[:300])
 
 
 class LegalOneApiCadastro:
@@ -78,13 +97,14 @@ class LegalOneApiCadastro:
             default_office_id=self.default_office_id,
         )
 
+        payload.setdefault("customFields", list(CUSTOM_FIELDS_OBRIGATORIOS))
         status, body = self.client.post_json(LAWSUITS_PATH, payload)
         if 200 <= status < 300:
             new_id = body.get("id") if isinstance(body, dict) else None
             logger.info("[API] Processo cadastrado id=%s", new_id)
             return {"sucesso": True, "erro": None, "id": new_id, "payload": payload}
 
-        erro = f"HTTP {status}: {str(body)[:300]}"
+        erro = _erro_http(status, body)
         logger.error("[API] Falha no cadastro CNJ=%s - %s", cnj, erro)
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
 
@@ -114,13 +134,14 @@ class LegalOneApiCadastro:
             default_office_id=self.default_office_id,
         )
 
+        payload.setdefault("customFields", list(CUSTOM_FIELDS_OBRIGATORIOS))
         status, body = self.client.post_json(APPEALS_PATH, payload)
         if 200 <= status < 300:
             new_id = body.get("id") if isinstance(body, dict) else None
             logger.info("[API] Recurso cadastrado id=%s", new_id)
             return {"sucesso": True, "erro": None, "id": new_id, "payload": payload}
 
-        erro = f"HTTP {status}: {str(body)[:300]}"
+        erro = _erro_http(status, body)
         logger.error("[API] Falha no cadastro de recurso CNJ=%s - %s", cnj, erro)
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
 
@@ -134,7 +155,7 @@ class LegalOneApiCadastro:
             logger.info("[API] Decisao registrada no processo %s", lawsuit_id)
             return {"sucesso": True, "erro": None, "payload": payload}
 
-        erro = f"HTTP {status}: {str(body)[:300]}"
+        erro = _erro_http(status, body)
         logger.error("[API] Falha ao registrar decisao no processo %s - %s", lawsuit_id, erro)
         return {"sucesso": False, "erro": erro, "payload": payload}
 
@@ -147,7 +168,7 @@ class LegalOneApiCadastro:
             logger.info("[API] Processo %s arquivado", lawsuit_id)
             return {"sucesso": True, "erro": None, "payload": payload}
 
-        erro = f"HTTP {status}: {str(body)[:300]}"
+        erro = _erro_http(status, body)
         logger.error("[API] Falha ao arquivar processo %s - %s", lawsuit_id, erro)
         return {"sucesso": False, "erro": erro, "payload": payload}
 
@@ -162,7 +183,7 @@ class LegalOneApiCadastro:
         )
         status, body = self.client.post_json("Tasks", payload)
         if not (200 <= status < 300):
-            erro = f"HTTP {status}: {str(body)[:300]}"
+            erro = _erro_http(status, body)
             logger.error("[API] Falha ao criar tarefa: %s", erro)
             return {"sucesso": False, "erro": erro, "id": None}
 
@@ -172,7 +193,7 @@ class LegalOneApiCadastro:
             {"linkId": lawsuit_id, "linkType": "Litigation"},
         )
         if not (200 <= status2 < 300):
-            erro = f"HTTP {status2}: {str(body2)[:300]}"
+            erro = _erro_http(status2, body2)
             logger.error(
                 "[API] Tarefa %s criada mas falhou o vinculo ao processo %s: %s",
                 task_id, lawsuit_id, erro,
