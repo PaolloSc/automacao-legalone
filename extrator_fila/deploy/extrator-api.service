@@ -1,0 +1,14 @@
+[Unit]
+Description=Fila do Extrator (API)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/extrator/app
+EnvironmentFile=/opt/extrator/api.env
+ExecStart=/opt/extrator/.venv/bin/uvicorn extrator_fila.api:app --host 127.0.0.1 --port 8012
+Restart=always
+MemoryMax=120M
+
+[Install]
+WantedBy=multi-user.target

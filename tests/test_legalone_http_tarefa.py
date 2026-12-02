@@ -2,6 +2,13 @@
 from urllib.parse import parse_qsl, urlencode
 
 import legalone_http_cadastro as h
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _sem_flag_da_api(monkeypatch):
+    # O .env do robo liga LEGALONE_TAREFA_API=1; aqui se testa o caminho do form interno.
+    monkeypatch.setenv("LEGALONE_TAREFA_API", "0")
 
 # Form serializado como a tela entrega: solicitante (28576, logado) + responsavel
 # do processo (43) + 1 linha vazia, e um lembrete para cada um.

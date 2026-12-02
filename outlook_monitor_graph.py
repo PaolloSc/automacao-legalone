@@ -87,6 +87,9 @@ class OutlookMonitorGraph:
         # Alargar e' seguro: a dedupe e' por ID em graph_processed_emails.json,
         # nao por tempo — a janela so define o alcance da busca.
         self.janela_minutos = int(os.getenv("GRAPH_JANELA_MINUTOS", "1440"))
+        # Fila do Extrator (pedidos que chegam por API, nao por e-mail); None se desligada.
+        from extrator_fila_cliente import FilaCliente
+        self.fila = FilaCliente.do_ambiente()
 
         # Azure AD
         self.tenant_id = os.environ["AZURE_TENANT_ID"]
@@ -409,12 +412,18 @@ class OutlookMonitorGraph:
                     logger.warning(f"[REDE] Falha ao consultar Graph, tentando de novo no proximo ciclo: {e}")
                     emails = []
 
+                if getattr(self, "fila", None):
+                    emails = emails + self.fila.puxar()
+
                 for email_data in emails:
                     try:
                         logger.info(f"\n[PROCESSA] Processando: {email_data['subject']}")
                         callback_func(email_data)
                     except Exception as e:
+                        email_data.setdefault("_erro", str(e)[:300])
                         logger.error(f"[ERRO] Erro no callback: {e}")
+                    if email_data.get("fila_id"):
+                        self.fila.baixar(email_data)
 
                 logger.info(
                     f"[AGUARDA] Aguardando {self.intervalo_checagem}s até próxima verificação..."

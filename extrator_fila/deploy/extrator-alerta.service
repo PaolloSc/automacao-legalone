@@ -1,0 +1,9 @@
+[Unit]
+Description=Alerta de pedido parado na fila do Extrator
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/extrator/app
+EnvironmentFile=/opt/extrator/api.env
+ExecStart=/opt/extrator/.venv/bin/python -m extrator_fila.alerta

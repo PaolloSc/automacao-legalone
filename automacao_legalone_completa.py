@@ -927,6 +927,7 @@ class AutomacaoLegalOne:
                 if email_data.get('forms_link'):
                     logger.error(f"   Verifique: {email_data['forms_link']}")
                 self.stats['erros'] += 1
+                email_data.update(_erro='CNJ ausente ou invalido', _definitivo=True)
                 self.salvar_log_erro(
                     email_data,
                     {
@@ -1013,6 +1014,7 @@ class AutomacaoLegalOne:
                 motivo = ("Contrato de honorários não informado no Forms — obrigatório "
                           "no cadastro inicial. Informe o contrato do cliente e reenvie.")
                 logger.error(f"\n[ERRO] {motivo}")
+                email_data.update(_erro=motivo[:300], _definitivo=True)  # dado errado: repetir nao adianta
                 self.salvar_log_erro(email_data, {**dados_processo, 'motivo_falha_legalone': motivo})
                 return
 
@@ -1102,6 +1104,7 @@ class AutomacaoLegalOne:
                     else:
                         logger.info("\n[OK] PROCESSO CADASTRADO!")
                 self.salvar_log_sucesso(email_data, dados_processo)
+                email_data['_ok'] = {'id': dados_processo.get('legalone_api_id') or pasta_existente}
                 try:
                     self._enviar_email_sucesso(email_data, dados_processo)
                 except Exception as _e_ok:
@@ -1114,6 +1117,10 @@ class AutomacaoLegalOne:
                     except Exception as _e_tarefa:
                         logger.warning(f"[TAREFA] Falha ao criar tarefas de revisao/aviso: {_e_tarefa}")
                     try:
+                        self._avisar_canal_cadastro(dados_processo)
+                    except Exception as _e_aviso:
+                        logger.warning(f"[AVISO-CANAL] Falha ao avisar o canal: {_e_aviso}")
+                    try:
                         self._notificar_teams_sucesso(dados_processo)
                     except Exception as _e_teams:
                         logger.warning(f"[TEAMS] Falha ao notificar Teams: {_e_teams}")
@@ -1125,12 +1132,14 @@ class AutomacaoLegalOne:
                 if motivo_legalone:
                     logger.error(f"[LEGALONE] Motivo provável da falha: {motivo_legalone}")
                     dados_erro['motivo_falha_legalone'] = motivo_legalone
+                email_data['_erro'] = str(motivo_legalone or 'cadastro falhou; ver log do robo')[:300]
                 self.salvar_log_erro(email_data, dados_erro)
 
         except Exception as e:
             self.stats['erros'] += 1
             logger.error(f"\n[ERRO] ERRO: {e}")
             logger.exception(e)
+            email_data['_erro'] = str(e)[:300]
             self.salvar_log_erro(
                 email_data,
                 {
@@ -1282,6 +1291,29 @@ class AutomacaoLegalOne:
         except Exception as e:
             return False, f"Falha no Graph: {e}"
 
+    def _avisar_canal_cadastro(self, dados_processo: dict) -> None:
+        """Logo apos cadastrar: POST no fluxo do Power Automate que publica o aviso em
+        'Processos Validados' (docs/FLUXO_AVISO_CANAL.md). Sem TEAMS_AVISO_FLOW_URL nao faz nada."""
+        url = os.getenv('TEAMS_AVISO_FLOW_URL')
+        if not url:
+            return
+        modelo = os.getenv('LEGALONE_PROCESSO_URL', '')  # ex.: https://<escritorio>.novajus.com.br/processos/processos/details/{id}
+        pid = dados_processo.get('legalone_api_id')
+        responsavel = self.legalone._resolver_advogado_responsavel(dados_processo)
+        payload = {
+            'cnj': dados_processo.get('cnj', 'N/A'),
+            'pasta': dados_processo.get('numero_pasta') or 'N/A',
+            'cliente': dados_processo.get('cliente') or dados_processo.get('autor') or 'N/A',
+            'contrario': dados_processo.get('contrario') or dados_processo.get('reu') or 'N/A',
+            'advogado_nome': responsavel[0] if responsavel else 'N/A',
+            'link': modelo.format(id=pid) if modelo and pid else '',
+        }
+        resp = requests.post(url, json=payload, timeout=30)
+        if resp.status_code >= 300:
+            logger.warning(f"[AVISO-CANAL] Fluxo retornou {resp.status_code}: {resp.text[:200]}")
+        else:
+            logger.info(f"[AVISO-CANAL] Aviso enviado para CNJ {payload['cnj']}.")
+
     def _notificar_teams_sucesso(self, dados_processo: dict) -> None:
         """Aciona o fluxo do Power Automate que posta o Adaptive Card
         Validei/Nao validei pro advogado responsavel e, no clique, avisa a
@@ -1375,6 +1407,11 @@ class AutomacaoLegalOne:
             return False, f"Falha no Outlook Desktop: {e}"
 
     def _enviar_email_erro(self, email_data: dict, dados_processo: dict) -> None:
+        # Pedido da fila: so avisa o advogado na ultima tentativa (ou erro de dado, que nao repete).
+        if (email_data or {}).get('fila_id') and not (
+                email_data.get('_definitivo') or email_data.get('_fila_final')):
+            logger.info("[EMAIL-ERRO] Pedido da fila vai tentar de novo; e-mail de erro so na ultima tentativa.")
+            return
         """Envia email de notificação de erro com fallback automático."""
         notificacao = self._montar_notificacao_erro(email_data, dados_processo)
         tentativas = [
