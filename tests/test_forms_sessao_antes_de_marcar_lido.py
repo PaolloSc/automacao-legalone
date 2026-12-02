@@ -84,3 +84,27 @@ def test_login_reconhece_dominio_novo():
 def test_link_no_dominio_novo_e_reconhecido():
     mon = object.__new__(omg.OutlookMonitorGraph)
     assert mon.extrair_link_forms('href="https://forms.cloud.microsoft/r/abc"') == "https://forms.cloud.microsoft/r/abc"
+
+
+def test_email_do_copilot_nao_depende_da_sessao_do_forms(monkeypatch):
+    """Com a sessao do Forms ruim, e-mail do Copilot segue (e nem confere a sessao)."""
+    mon, patches, chamadas = _monitor(monkeypatch, sessao_ok=False)
+    msg = {
+        "id": "C1", "internetMessageId": "<c1@x>",
+        "subject": omg.OutlookMonitorGraph.COPILOT_ASSUNTO,
+        "from": {"emailAddress": {"address": "robo@x"}},
+        "receivedDateTime": "2026-12-02T10:00:00Z",
+        "body": {"content": '{"cnj": "0010481-42.2025.5.03.0097", "cliente": "Teste"}'},
+    }
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"value": [msg]}
+
+    monkeypatch.setattr(omg.requests, "get", lambda *a, **k: Resp())
+    achados = mon.buscar_novos_emails()
+    assert len(achados) == 1 and achados[0]["dados_diretos"]["cnj"].startswith("0010481")
+    assert chamadas == [] and "<c1@x>" in mon.emails_processados
