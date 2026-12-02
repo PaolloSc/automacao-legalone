@@ -169,6 +169,16 @@ para perguntas finais ainda não definidas).
   Pedido fora da tabela de jurimetria: `"sem base"` na justificação — nunca
   Médio. Não troque `probabilidade` por `grau_probabilidade`: o LegalOne
   possui campos distintos para ambos.
+- **POLO do cliente (regra de 02/12/2026, publicada).** Se a petição foi
+  assinada/protocolada por advogado de **outro escritório** (não Carvalho &
+  Furtado), o escritório está pela parte **ré** (quase sempre): `cliente` =
+  reclamado/réu/requerido, `contrario` = reclamante/autor/requerente,
+  `posicao` = Reclamado/Réu. Só se a petição for do próprio escritório vale o
+  inverso. Na dúvida, o agente pergunta ao advogado. `contingencia` segue o
+  polo do cliente; `posicao` informada na petição prevalece. No prompt vivo
+  essa regra **substituiu** o parágrafo longo de `contingencia` abaixo
+  (condensado em duas frases com os mesmos exemplos de peça); prompt ficou
+  em 7.894/8.000. Texto antigo (715 chars) preservado abaixo, neste doc.
 - Para determinar `contingencia`, use a lógica jurídica do tipo de peça,
   não só o rótulo solto de `posicao`:
   - Se a peça é uma **Contestação, Defesa, resposta a uma ação/execução já
