@@ -104,6 +104,16 @@ async def criar(request: Request, response: Response):
             return {"id": cur.lastrowid, "status": "pendente"}
         except sqlite3.IntegrityError:
             r = con.execute("SELECT id,status FROM pedidos WHERE chave=?", (chave,)).fetchone()
+            # Reenvio depois de erro (advogado corrige o dado e manda de novo): reabre com o
+            # corpo novo. Pendente/processando/feito segue duplicado (nao engole nem duplica).
+            cur = con.execute(
+                "UPDATE pedidos SET payload=?, status='pendente', tentativas=0, erro=NULL,"
+                " alertado_em=NULL, atualizado_em=? WHERE id=? AND status='erro'",
+                (json.dumps(dados, ensure_ascii=False), agora, r["id"]))
+            con.commit()
+            if cur.rowcount:
+                response.status_code = 202
+                return {"id": r["id"], "status": "pendente", "reaberto": True}
             return {"id": r["id"], "status": r["status"], "duplicado": True}
     finally:
         con.close()

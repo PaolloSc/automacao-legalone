@@ -161,3 +161,20 @@ def test_aviso_do_canal_so_com_url_e_monta_link(monkeypatch):
     monkeypatch.setenv("LEGALONE_PROCESSO_URL", "http://l1.teste/p/{id}")
     bot._avisar_canal_cadastro(dados)
     assert enviados[0][1]["link"] == "http://l1.teste/p/77" and enviados[0][1]["advogado_nome"] == "Dra. Teste"
+
+
+def test_reenvio_apos_erro_reabre_com_corpo_novo_e_o_resto_segue_duplicado(c):
+    pid = _post(c).json()["id"]
+    assert _post(c, x=1).json()["duplicado"]  # pendente
+    c.post("/v1/fila/proximo", headers=R)
+    assert _post(c, x=1).json()["duplicado"]  # processando
+    c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": False, "definitivo": True, "erro": "dado"})
+    r = _post(c, contrato_honorarios="Hon - 0000080/001")  # erro: reabre
+    assert r.status_code == 202 and r.json()["id"] == pid and r.json()["reaberto"]
+    v = c.get(f"/v1/pedidos/{pid}", headers=P).json()
+    assert v["status"] == "pendente" and v["tentativas"] == 0 and v["erro"] is None
+    p = c.post("/v1/fila/proximo", headers=R).json()
+    assert p["dados"]["contrato_honorarios"] == "Hon - 0000080/001" and not p["final"]
+    c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": True, "processo_id": 5})
+    d = _post(c, contrato_honorarios="outro")  # feito: duplicado, nao reabre
+    assert d.status_code == 200 and d.json()["duplicado"] and d.json()["status"] == "feito"
