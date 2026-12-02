@@ -485,7 +485,7 @@ class AutomacaoLegalOne:
         if tipo_tarefa not in ("GENERICO", "CADASTRO_INICIAL"):
             return False
         valor = (dados_processo.get('negociacao_contrato') or dados_processo.get('contrato_honorarios')
-                 or (dados_processo.get('outros_dados') or {}).get('contrato_honorarios'))
+                 or (dados_processo.get('outros_dados') if isinstance(dados_processo.get('outros_dados'), dict) else {}).get('contrato_honorarios'))
         return not str(valor or '').strip()
 
     def _validar_cnpjs(self, dados_processo: dict) -> None:
