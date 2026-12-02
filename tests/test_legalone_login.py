@@ -16,6 +16,10 @@ class FakeElement:
 class FakePage:
     def __init__(self):
         self.events = []
+        self.url = "https://carvalhofurtadoadv.novajus.com.br/"
+
+    def wait_for_timeout(self, ms):
+        self.events.append(("wait_ms", ms))
 
     def wait_for_selector(self, selector, timeout=0):
         self.events.append(("wait", selector, timeout))
@@ -36,6 +40,12 @@ class FakePage:
 class FakeOldSignonPage:
     def __init__(self):
         self.events = []
+        self.url = "https://login.thomsonreuters.com/legado"
+
+    def wait_for_timeout(self, ms):
+        # o redirect de volta ao Legal One acontece enquanto o robo espera
+        self.events.append(("wait_ms", ms))
+        self.url = "https://carvalhofurtadoadv.novajus.com.br/"
 
     def wait_for_selector(self, selector, timeout=0):
         self.events.append(("wait", selector, timeout))
