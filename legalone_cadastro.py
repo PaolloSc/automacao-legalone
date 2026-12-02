@@ -17,7 +17,7 @@ import unicodedata
 import equipe
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote_plus, urljoin
+from urllib.parse import quote_plus, urljoin, urlparse
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
 import logging
@@ -250,6 +250,15 @@ LOGIN_URL = os.getenv(
 )
 USERNAME = os.getenv('LEGALONE_USERNAME', 'seu_email@exemplo.com')
 PASSWORD = os.getenv('LEGALONE_PASSWORD', '')
+
+
+def url_logada_legalone(url: str) -> bool:
+    """Pagina da app (novajus ou firm.legalone), nao o SSO nem o
+    login.novajus.com.br/OnePass, que e' so' o retorno intermediario."""
+    host = urlparse(url or "").hostname or ""
+    if host.startswith("login."):
+        return False
+    return any(host == d or host.endswith("." + d) for d in ("novajus.com.br", "legalone.com.br"))
 
 
 class LegalOneCadastro:
@@ -4772,11 +4781,46 @@ class LegalOneCadastro:
             logger.info("   OK Botao Login clicado (Legal One Firm)")
 
         logger.info("Aguardando autenticacao...")
-        time.sleep(8)
-        logger.info("Sessao sera mantida automaticamente")
-        return True
+        return self._aguardar_volta_ao_legalone()
+
+    def _passar_do_signon_para_auth0(self):
+        """signon.thomsonreuters.com virou so' uma porta para o Auth0 (visto
+        ao vivo 30/10/2026): o Login dela (#SignIn) redireciona para
+        auth.thomsonreuters.com/u/login/identifier com o e-mail VAZIO, e a
+        senha digitada ali nao autentica. O robo preenchia usuario+senha nessa
+        tela, clicava, dormia 8s e dava o login como feito, parado no Auth0."""
+        try:
+            url = (self.page.url or "").lower()
+        except Exception:
+            return
+        if "signon.thomsonreuters.com" not in url:
+            return
+        self.page.fill("#Username", self.username, timeout=10000)
+        self.page.click("#SignIn", timeout=10000)
+        self.page.wait_for_url(re.compile(r"auth\.thomsonreuters\.com"), timeout=30000)
+        logger.info("   Signon antigo repassou para o Auth0")
+
+    def _aguardar_volta_ao_legalone(self, timeout: int = 30) -> bool:
+        """Login so' conta quando o navegador volta para a app (antes era
+        sleep(8) + True, mesmo parado na tela de senha)."""
+        fim = time.time() + timeout
+        url = ""
+        while time.time() < fim:
+            try:
+                url = self.page.url or ""
+            except Exception:
+                url = ""
+            if url_logada_legalone(url):
+                logger.info("   OK Login concluido")
+                return True
+            # wait_for_timeout (nao time.sleep): so' ele deixa o Playwright
+            # processar a navegacao; com time.sleep, page.url fica parado.
+            self.page.wait_for_timeout(1000)
+        logger.error(f"   Login nao voltou ao Legal One (parou em {url.split('?')[0]})")
+        return False
 
     def _fazer_login_auth_thomson(self):
+        self._passar_do_signon_para_auth0()
         try:
             username_field = self.page.wait_for_selector(
                 'input#username, input[name="username"], input[type="email"]',
@@ -4855,9 +4899,7 @@ class LegalOneCadastro:
             logger.info("   OK Botao Entrar da senha clicado")
 
         logger.info("Aguardando autenticacao...")
-        time.sleep(8)
-        logger.info("Sessao sera mantida automaticamente")
-        return True
+        return self._aguardar_volta_ao_legalone()
 
     def fazer_login(self):
         """Realiza login no LegalOne"""
