@@ -1012,7 +1012,8 @@ class AutomacaoLegalOne:
             if self._falta_contrato_honorarios(dados_processo, tipo_tarefa):
                 self.stats['erros'] += 1
                 motivo = ("Contrato de honorários não informado nos dados do pedido — obrigatório "
-                          "no cadastro inicial. Informe o contrato do cliente e reenvie.")
+                          "no cadastro inicial. Informe o contrato do cliente e reenvie. "
+                          "Se não souber o número, peça à Lilian (Financeiro).")
                 logger.error(f"\n[ERRO] {motivo}")
                 email_data.update(_erro=motivo[:300], _definitivo=True)  # dado errado: repetir nao adianta
                 self.salvar_log_erro(email_data, {**dados_processo, 'motivo_falha_legalone': motivo})
