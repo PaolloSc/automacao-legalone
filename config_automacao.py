@@ -41,7 +41,7 @@ FORMS_TIPOS = (
 LEGALONE_CONFIG = {
     'username': os.getenv('LEGALONE_USERNAME', 'seu_email@exemplo.com'),   # ← Defina em .env ou variável de ambiente
     'password': os.getenv('LEGALONE_PASSWORD', ''),   # ← Defina em .env ou variável de ambiente
-    'login_url': os.getenv('LEGALONE_LOGIN_URL', 'https://carvalhofurtadoadv.novajus.com.br/'),
+    'login_url': os.getenv('LEGALONE_LOGIN_URL', 'https://flpa.novajus.com.br/'),
 }
 
 # ==================== AUTOMAÇÃO ====================

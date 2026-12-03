@@ -244,8 +244,14 @@ def _resolver_pedido_catalogo(nome: str) -> str:
     return catalogo_normalizado[candidatos[0]] if candidatos else original
 
 
+# Entrada do login (acesso atualizado, 03/12/2026). Depois de logado o robo
+# trabalha no dominio do escritorio (APP_URL), onde estao os processos.
 LOGIN_URL = os.getenv(
     'LEGALONE_LOGIN_URL',
+    'https://flpa.novajus.com.br/',
+)
+APP_URL = os.getenv(
+    'LEGALONE_APP_URL',
     'https://carvalhofurtadoadv.novajus.com.br/',
 )
 USERNAME = os.getenv('LEGALONE_USERNAME', 'seu_email@exemplo.com')
@@ -4559,6 +4565,25 @@ class LegalOneCadastro:
         except Exception as e:
             logger.warning(f"[AGENTQL] Falha ao analisar contexto: {e}")
 
+    def _entrar(self) -> bool:
+        """Loga pela entrada LOGIN_URL (flpa) e segue para APP_URL
+        (carvalhofurtadoadv), onde o cadastro trabalha."""
+        self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
+        time.sleep(3)
+        self._agentql_context("Identificar a tela atual do LegalOne (login ou sessão ativa) e elementos principais.")
+        if self._pagina_e_login():
+            if not self.fazer_login():
+                return False
+        else:
+            logger.info("✅ Sessão recuperada com sucesso!")
+        self.page.goto(APP_URL, wait_until="domcontentloaded")
+        if self._pagina_e_login():
+            # A sessao do login nao valeu no dominio do escritorio.
+            logger.error(f"[LOGIN] Logado em {LOGIN_URL}, mas {APP_URL} pediu login de novo")
+            return False
+        logger.info(f"[LOGIN] No Legal One do escritorio: {(self.page.url or '').split('?')[0]}")
+        return True
+
     def _pagina_e_login(self) -> bool:
         """URL/titulo atuais indicam tela de login (nao a app autenticada)."""
         try:
@@ -4586,7 +4611,7 @@ class LegalOneCadastro:
                 # CNJ" (log 18/08 18:41).
                 if self._pagina_e_login():
                     logger.warning("[SESSAO] Sessão expirada (caiu no login), relogando...")
-                    return self.fazer_login()
+                    return self._entrar()
                 logger.info(f"[SESSAO] Navegador ativo. Título: {title}")
                 return True
             except:
@@ -4692,16 +4717,7 @@ class LegalOneCadastro:
 
             # Tenta acessar URL simplificada para validar sessão
             logger.info("ðŸ” Acessando LegalOne...")
-            self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
-            time.sleep(3)
-            self._agentql_context("Identificar a tela atual do LegalOne (login ou sessão ativa) e elementos principais.")
-
-            # Verifica se caiu na tela de login
-            if self._pagina_e_login():
-                return self.fazer_login()
-            else:
-                logger.info("✅ Sessão recuperada com sucesso!")
-                return True
+            return self._entrar()
 
         except Exception as e:
             logger.error(f"âŒ Erro ao inicializar: {e}")
@@ -4969,6 +4985,14 @@ class LegalOneCadastro:
             return True
 
         except Exception as e:
+            # 02/12 13:56: a sessao ainda valia e o Legal One entrou sozinho
+            # enquanto o robo esperava o campo de usuario — nao e' erro.
+            try:
+                if url_logada_legalone(self.page.url):
+                    logger.info("   Sessão já autenticada (entrou sozinho durante o login)")
+                    return True
+            except Exception:
+                pass
             logger.error(f"âŒ Erro no login: {e}")
             return False
 

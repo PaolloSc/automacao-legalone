@@ -1,4 +1,4 @@
-﻿from legalone_cadastro import LOGIN_URL, LegalOneCadastro
+﻿from legalone_cadastro import APP_URL, LOGIN_URL, LegalOneCadastro
 
 
 class FakeElement:
@@ -68,9 +68,59 @@ class FakeOldSignonPage:
 
 
 def test_login_url_usa_entrada_estavel_do_tenant_sem_state_fixo():
-    assert LOGIN_URL == "https://carvalhofurtadoadv.novajus.com.br/"
+    assert LOGIN_URL == "https://flpa.novajus.com.br/"  # acesso atualizado (03/12/2026)
+    assert APP_URL == "https://carvalhofurtadoadv.novajus.com.br/"
     assert "state=" not in LOGIN_URL
     assert "signon.thomsonreuters.com" not in LOGIN_URL
+
+
+class _PaginaEntrar:
+    def __init__(self, url_depois_do_app):
+        self.url, self.gotos, self._depois = "", [], url_depois_do_app
+
+    def goto(self, url, **_):
+        self.gotos.append(url)
+        self.url = self._depois if url == APP_URL else "https://flpa.novajus.com.br/home"
+
+    def title(self):
+        return "Legal One"
+
+
+def _cad_entrar(monkeypatch, url_depois_do_app):
+    monkeypatch.setattr("legalone_cadastro.time.sleep", lambda *_a, **_k: None)
+    cad = LegalOneCadastro(username="u", password="p")
+    cad.page = _PaginaEntrar(url_depois_do_app)
+    cad._agentql_context = lambda *_a, **_k: None
+    return cad
+
+
+def test_entrar_loga_pelo_flpa_e_segue_no_escritorio(monkeypatch):
+    cad = _cad_entrar(monkeypatch, "https://carvalhofurtadoadv.novajus.com.br/home")
+    assert cad._entrar() is True
+    assert cad.page.gotos == [LOGIN_URL, APP_URL]
+
+
+def test_entrar_falha_se_escritorio_pedir_login_de_novo(monkeypatch):
+    cad = _cad_entrar(monkeypatch, "https://auth.thomsonreuters.com/u/login/identifier?state=x")
+    assert cad._entrar() is False
+
+
+def test_login_com_sessao_que_entrou_sozinha_nao_e_erro(monkeypatch):
+    """02/12 13:56: esperava #Username e o Legal One ja tinha entrado."""
+    monkeypatch.setattr("legalone_cadastro.time.sleep", lambda *_a, **_k: None)
+    cad = LegalOneCadastro(username="u", password="p")
+
+    class Pagina:
+        url = "https://firm.legalone.com.br/home"
+
+        def wait_for_selector(self, *_a, **_k):
+            raise TimeoutError("Page.fill: Timeout 10000ms exceeded.")
+
+        def wait_for_load_state(self, *_a, **_k):
+            pass
+
+    cad.page = Pagina()
+    assert cad.fazer_login() is True
 
 
 def test_fazer_login_fluxo_auth0_email_depois_senha(monkeypatch):

@@ -19,8 +19,9 @@ def test_garantir_sessao_ativa_relloga_quando_pagina_caiu_no_login():
     bot.page.title.return_value = "Entrar na conta de Legal One Firm | Thomson Reuters"
     bot.page.url = "https://auth.thomsonreuters.com/u/login/identifier?state=abc"
 
-    bot.fazer_login = MagicMock(return_value=True)
+    # relogar = entrar de novo pela LOGIN_URL (flpa) e voltar ao escritorio
+    bot._entrar = MagicMock(return_value=True)
     bot.inicializar_navegador = MagicMock(return_value=True)
 
     assert bot.garantir_sessao_ativa() is True
-    bot.fazer_login.assert_called_once()
+    bot._entrar.assert_called_once()
