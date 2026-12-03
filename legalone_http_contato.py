@@ -199,7 +199,7 @@ def completar_contato_http(page, tipo: str, contato_id: int, dados: dict) -> dic
             if atual.get("ProfissaoId"):
                 if _norm(atual.get("ProfissaoText")) != _norm(prof_desejada):
                     avisos.append(
-                        f"Mantida profissao={atual.get('ProfissaoText')!r} (Forms trouxe {prof_desejada!r})"
+                        f"Mantida profissao={atual.get('ProfissaoText')!r} (Copilot trouxe {prof_desejada!r})"
                     )
             else:
                 row = _buscar_exato(req, LOOKUP_PROFISSAO, prof_desejada)
@@ -217,7 +217,7 @@ def completar_contato_http(page, tipo: str, contato_id: int, dados: dict) -> dic
                 if _norm(atual.get("IdentidadeProfissional")) != _norm(parse_identidade_profissional(ident_desejada)["numero"]):
                     avisos.append(
                         f"Mantida identidade profissional={atual.get('IdentidadeProfissional')!r} "
-                        f"(Forms trouxe {ident_desejada!r})"
+                        f"(Copilot trouxe {ident_desejada!r})"
                     )
             else:
                 parsed = parse_identidade_profissional(ident_desejada)

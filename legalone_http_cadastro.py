@@ -64,7 +64,7 @@ CONFERIR = ("title", "actionTypeId")
 # Contrario sem cadastro e criado pela API oficial (POST /individuals ou
 # /companies; testado ao vivo 17/11/2026), nao pelo robo. A API exige CPF/CNPJ
 # OU uma justificativa (`reason`). Sem documento, decide PJ pelo nome.
-MOTIVO_SEM_DOCUMENTO = "CPF/CNPJ nao informado no Forms - cadastro automatico"
+MOTIVO_SEM_DOCUMENTO = "CPF/CNPJ nao informado no Copilot - cadastro automatico"
 _MARCA_PJ = re.compile(
     r"\b(ltda|eireli|epp|banco|cia|companhia|uniao|fazenda|municipio|prefeitura|"
     r"instituto|fundacao|associacao|cooperativa|ministerio|caixa|condominio|sindicato|"
@@ -275,7 +275,7 @@ def procurar_contato(client, nome: str, doc: str = "") -> int | None:
         lista = "; ".join(f"'{l['name']}' (id {l['id']})" for l in parecidos[:5])
         raise CadastroBloqueado(
             f"Contrario '{nome}' parece ja cadastrado como {lista}. Confirme qual e e informe "
-            "o CPF/CNPJ do contrario no Forms para nao duplicar o contato.")
+            "o CPF/CNPJ do contrario no Copilot para nao duplicar o contato.")
     return None
 
 
@@ -288,7 +288,7 @@ def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
 
     nome = re.sub(r"\s*\([^)]*\)\s*$", "", str(dados.get("contrario") or "")).strip()
     if not nome:
-        raise ValueError("Contrario principal ausente no Forms")
+        raise ValueError("Contrario principal ausente no Copilot")
     doc = re.sub(r"\D", "", _doc_contrario(dados))
     contato = procurar_contato(client, nome, doc)
     if contato:

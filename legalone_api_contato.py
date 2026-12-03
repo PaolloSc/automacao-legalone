@@ -201,7 +201,7 @@ def gravar_custom(client, recurso: str, contato: dict, tipo: str, dados: dict, g
         atual = antes.get(fid)
         if atual is not None:
             if not _mesmo_valor(atual, valor, eh_data=(chave == "dateValue")):
-                avisos.append(f"Mantido {rotulo}: ja preenchido no Legal One, o Forms trouxe outro valor")
+                avisos.append(f"Mantido {rotulo}: ja preenchido no Legal One, o Copilot trouxe outro valor")
             continue
         if fid in linhas:
             status, body = client.patch_json(f"{recurso}/{contato['id']}/customFields/{linhas[fid]['id']}", {chave: valor})
@@ -276,7 +276,7 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
     recurso = RECURSO.get(tipo)
     doc = re.sub(r"\D", "", str(dados.get("cpf") if tipo == "PESSOA FISICA" else dados.get("cnpj") or ""))
     if not recurso or len(doc) != (11 if tipo == "PESSOA FISICA" else 14):
-        return {"sucesso": False, "erro": f"{tipo or 'Tipo'} sem CPF/CNPJ valido no Forms: {doc!r}"}
+        return {"sucesso": False, "erro": f"{tipo or 'Tipo'} sem CPF/CNPJ valido no Copilot: {doc!r}"}
     mascarado = _mascarar_documento(doc)
     simples = campos_simples(tipo, dados)
     gravados, avisos, criado = [], [], False
@@ -287,7 +287,7 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
             contato = _ler(client, recurso, achado["id"])
         else:
             if not simples.get("name"):
-                return {"sucesso": False, "erro": f"Contato {mascarado} nao existe e o Forms nao trouxe o nome"}
+                return {"sucesso": False, "erro": f"Contato {mascarado} nao existe e o Copilot nao trouxe o nome"}
             status, body = client.post_json(recurso, {**simples, "identificationNumber": mascarado})
             novo = body.get("id") if isinstance(body, dict) else None
             if not (200 <= status < 300 and novo):
@@ -302,7 +302,7 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
         vazios = {k: v for k, v in simples.items() if not contato.get(k)}
         divergentes = [k for k, v in simples.items()
                        if contato.get(k) and not _mesmo_valor(contato[k], v)]
-        avisos += [f"Mantido {k}={contato[k]!r} (Forms trouxe {simples[k]!r})" for k in divergentes]
+        avisos += [f"Mantido {k}={contato[k]!r} (Copilot trouxe {simples[k]!r})" for k in divergentes]
         if vazios:
             confirmados, avisos_patch = _patch_conferido(client, recurso, contato, vazios)
             avisos += avisos_patch
@@ -357,7 +357,7 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
                 for a in contato.get("addresses") or []
             )
             if ja_existe:
-                avisos.append("Endereco do Forms ja cadastrado (mesmo CEP/logradouro e numero)")
+                avisos.append("Endereco do Copilot ja cadastrado (mesmo CEP/logradouro e numero)")
             else:
                 adicionar("addresses", corpo, f"endereco {corpo['addressLine1']}, {corpo.get('addressNumber') or 's/n'}")
 

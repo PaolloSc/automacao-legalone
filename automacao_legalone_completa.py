@@ -809,7 +809,11 @@ class AutomacaoLegalOne:
 
             # Forms civel de Pessoa Fisica/Juridica nao tem CNJ: e' a etapa de
             # editar contatos, nao cadastro de processo.
-            if str(dados_processo.get('tipo_entidade') or '').upper() in ('PESSOA FISICA', 'PESSOA JURIDICA'):
+            # O Copilot escreve "Pessoa Física"; o resto do fluxo de contato compara sem acento.
+            from legalone_field_resolver import _normalize
+            tipo_entidade = _normalize(dados_processo.get('tipo_entidade')).upper()
+            if tipo_entidade in ('PESSOA FISICA', 'PESSOA JURIDICA'):
+                dados_processo['tipo_entidade'] = tipo_entidade
                 self._processar_contato(email_data, dados_processo)
                 return
 
@@ -1045,8 +1049,9 @@ class AutomacaoLegalOne:
             )
 
     def _processar_contato(self, email_data, dados):
-        """Etapa 'editar contatos' (Forms PF/PJ) pela API oficial: completa ou cria."""
+        """Etapa 'editar contatos' (Forms PF/PJ): API oficial + form interno para campos so-tela."""
         from legalone_api_contato import atualizar_contato, extrair_endereco_brain
+        from legalone_http_contato import CAMPOS_HTTP_CONTATO, completar_contato_http
 
         if not dados.get('nome'):
             dados['nome'] = self._obter_outro_dado(
@@ -1054,15 +1059,32 @@ class AutomacaoLegalOne:
         if dados.get('nome'):
             dados['nome'] = _titulo_pt(dados['nome'])
         extrator = extrair_endereco_brain(self.brain) if self.brain else None
-        r = atualizar_contato(self._get_cad_api().client, dados, extrator)
+        tem_so_tela = any(str(dados.get(c) or '').strip() for c in CAMPOS_HTTP_CONTATO)
+        r = atualizar_contato(
+            self._get_cad_api().client, dados, extrator,
+            ignorar_aviso_campos_http=tem_so_tela,
+        )
         if not r['sucesso']:
             self.stats['erros'] += 1
             logger.error(f"\n[ERRO] [CONTATO] {r['erro']}")
+            email_data['_erro'] = str(r['erro'])[:300]
             self.salvar_log_erro(email_data, {**dados, 'motivo_falha_legalone': r['erro']})
             return
+        if tem_so_tela and r.get('id'):
+            if self.legalone and self.legalone.garantir_sessao_ativa():
+                rh = completar_contato_http(
+                    self.legalone.page, dados.get('tipo_entidade', ''), r['id'], dados
+                )
+                r['gravados'].extend(rh.get('gravados') or [])
+                r['avisos'].extend(rh.get('avisos') or [])
+            else:
+                pendentes = [c for c in CAMPOS_HTTP_CONTATO if str(dados.get(c) or '').strip()]
+                r['avisos'].append(
+                    f"Sessao headless indisponivel para preencher campos so-tela ({', '.join(pendentes)})"
+                )
         logger.info(f"\n[OK] CONTATO {'CRIADO' if r['criado'] else 'ATUALIZADO'} (id {r['id']})")
         nome = dados.get('nome') or dados.get('cpf') or dados.get('cnpj')
-        linhas = [f"Contato: {nome} (id {r['id']})", f"Forms: {email_data.get('forms_link', 'N/A')}",
+        linhas = [f"Contato: {nome} (id {r['id']})",
                   "", "Gravado:", *(f"- {g}" for g in r['gravados'] or ['nada novo']),
                   "", "Avisos (nada foi apagado ou sobrescrito):", *(f"- {a}" for a in r['avisos'] or ['nenhum'])]
         texto = "\n".join(linhas)
