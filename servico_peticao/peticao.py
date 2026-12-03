@@ -34,10 +34,13 @@ MAX_ARQUIVO = 60 * 1024 * 1024  # inicial de 80 paginas do PJe com imagens
 
 # Titulo de secao no comeco da linha: "DOS PEDIDOS", "VII – DOS PEDIDOS", "7. DO PEDIDO".
 _TITULO = r"^[ \t]*(?:[IVXLC]+|\d+(?:\.\d+)*)?[ \t]*[-–—.)]?[ \t]*D[OA]S?[ \t]+{}"
-_PEDIDOS = re.compile(_TITULO.format(r"PEDIDOS?\b"), re.I | re.M)
+# Em maiusculas o titulo pode vir colado no texto ("18DOS PEDIDOSDiante de todo o exposto");
+# so em minusculas ("Dos pedidos relacionados a...") seria subtitulo dentro dos pedidos.
+_PEDIDOS = re.compile(_TITULO.format("PEDIDOS?"), re.M)
+_PEDIDOS_I = re.compile(_TITULO.format(r"PEDIDOS?\b"), re.I | re.M)
 _REQUERIMENTOS = re.compile(_TITULO.format(r"REQUERIMENTOS?\b"), re.I | re.M)
-_FECHO = re.compile(r"\b(?:ante o exposto|diante do exposto|isto posto|posto isso|pelo exposto|"
-                    r"em face do exposto|face ao exposto)\b", re.I)
+_FECHO = re.compile(r"\b(?:ante|diante|por|pelo|em face|face)\b[^.\n]{0,15}\bexposto\b|"
+                    r"\bisto posto\b|\bposto isso\b", re.I)
 
 
 def paginas_do_arquivo(conteudo: bytes) -> tuple[list[str], str]:
@@ -71,7 +74,7 @@ def paginas_do_arquivo(conteudo: bytes) -> tuple[list[str], str]:
 def _inicio_dos_pedidos(texto: str) -> int | None:
     """Ultimo titulo de pedidos (o sumario do comeco tambem tem um); sem ele,
     requerimentos; sem eles, o ultimo 'ante o exposto'."""
-    for regex in (_PEDIDOS, _REQUERIMENTOS, _FECHO):
+    for regex in (_PEDIDOS, _PEDIDOS_I, _REQUERIMENTOS, _FECHO):
         achados = list(regex.finditer(texto))
         if achados:
             return achados[-1].start()

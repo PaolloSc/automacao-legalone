@@ -131,3 +131,15 @@ def test_pje_inteiro_para_de_ler_quando_acaba_a_inicial(monkeypatch):
     partes, _ = peticao.paginas_do_arquivo(pdf(paginas))
     assert len(partes) == 53 and len(lidas) == 4  # 3 da inicial + a 1a do documento seguinte
     assert peticao.trechos(partes)["paginas_total"] == 53
+
+
+def test_titulo_dos_pedidos_colado_no_texto():
+    """'2. PETICAO INICIAL E DOCS' (66 pag., 03/12/2026): o PDF extrai o titulo colado,
+    '18DOS PEDIDOSDiante de todo o exposto', e depois vem o subtitulo 'Dos pedidos relacionados...'."""
+    meio = [["Fundamento " + "texto " * 70] * 40 for _ in range(30)]
+    pedidos = [["18DOS PEDIDOSDiante de todo o exposto, requer a Autora:",
+                "Dos pedidos relacionados a jornada de trabalho", "a) horas extras;",
+                "Da-se a causa o valor de R$ 203.000,00."]]
+    r = peticao.trechos(*peticao.paginas_do_arquivo(pdf([["FULANA DE TAL, CPF 111.444.777-35"]] + meio + pedidos)))
+    assert not r["aviso"] and "18DOS PEDIDOSDiante" in r["texto"] and "R$ 203.000,00" in r["texto"]
+    assert peticao._inicio_dos_pedidos("Por todo o exposto, requer") == 0
