@@ -484,7 +484,8 @@ class AutomacaoLegalOne:
     def _falta_contrato_honorarios(dados_processo: dict, tipo_tarefa: str) -> bool:
         if tipo_tarefa not in ("GENERICO", "CADASTRO_INICIAL"):
             return False
-        valor = dados_processo.get('negociacao_contrato') or dados_processo.get('contrato_honorarios')
+        valor = (dados_processo.get('negociacao_contrato') or dados_processo.get('contrato_honorarios')
+                 or (dados_processo.get('outros_dados') if isinstance(dados_processo.get('outros_dados'), dict) else {}).get('contrato_honorarios'))
         return not str(valor or '').strip()
 
     def _validar_cnpjs(self, dados_processo: dict) -> None:
@@ -811,6 +812,7 @@ class AutomacaoLegalOne:
                     'Negociacao de contrato de honorarios',
                     'Negociação honorários',
                     'Negociacao honorarios',
+                    'contrato_honorarios',  # chave do Copilot/fila (vem dentro de outros_dados)
                 )
             if not dados_processo.get('data_baixa'):
                 dados_processo['data_baixa'] = self._obter_outro_dado(

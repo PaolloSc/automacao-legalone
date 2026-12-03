@@ -1,6 +1,7 @@
 """Fila de pedidos do Extrator (roda na VM, atras do Caddy; ver docs/fluxo_extrator_api.md).
 
-  POST /v1/pedidos            chave do produtor (Power Automate): grava, dedup por CNJ, 202
+  POST /v1/pedidos            chave do produtor (Power Automate): grava, dedup por CNJ (ou pelo
+                              item do SharePoint se vier "arquivo" sem cnj), 202
   GET  /v1/pedidos/{id}       qualquer das duas chaves: status
   POST /v1/fila/proximo       chave do robo: pega o proximo pedido (204 se nao ha)
   POST /v1/fila/{id}/baixa    chave do robo: {ok, processo_id?, erro?}
@@ -86,11 +87,22 @@ async def criar(request: Request, response: Response):
     if not isinstance(dados, dict):
         raise HTTPException(422, "esperado um objeto JSON")
     cnj = _digitos(dados.get("cnj"))
-    if len(cnj) != 20:
+    arq = dados.get("arquivo")
+    if arq is not None:
+        # Peticao em arquivo (SharePoint): o agente nao le o conteudo, entao nao ha CNJ ainda
+        # (o robo extrai). Dedup pelo item do SharePoint.
+        if not isinstance(arq, dict) or not arq.get("item_id") or not arq.get("drive_id"):
+            raise HTTPException(422, "arquivo exige drive_id e item_id")
+        if cnj and len(cnj) != 20:
+            raise HTTPException(422, "cnj deve ter 20 digitos")
+        base = f"arq:{arq['drive_id']}:{arq['item_id']}"
+    elif len(cnj) != 20:
         raise HTTPException(422, "cnj deve ter 20 digitos")
+    else:
+        base = cnj
     # Mesmo processo + mesmo tipo + mesma revisao = mesmo pedido. Reenvio
     # intencional (correcao) manda "revisao": n+1.
-    chave = f"{cnj}|{dados.get('tipo_cadastro') or ''}|{dados.get('revisao') or 0}"
+    chave = f"{base}|{dados.get('tipo_cadastro') or ''}|{dados.get('revisao') or 0}"
     agora = int(time.time())
     con = _db()
     try:
@@ -177,9 +189,10 @@ async def baixa(pid: int, request: Request):
     try:
         if corpo.get("ok"):
             cur = con.execute(
-                "UPDATE pedidos SET status='feito', erro=NULL, processo_id=?, atualizado_em=?"
+                "UPDATE pedidos SET status='feito', erro=NULL, processo_id=?, atualizado_em=?,"
+                " cnj=CASE WHEN cnj='' THEN ? ELSE cnj END"
                 " WHERE id=? AND status='processando'",
-                (str(corpo.get("processo_id") or "") or None, agora, pid))
+                (str(corpo.get("processo_id") or "") or None, agora, _digitos(corpo.get("cnj")), pid))
         else:
             cur = con.execute(
                 "UPDATE pedidos SET status='erro', tentativas=CASE WHEN ? THEN ? ELSE tentativas+1 END,"

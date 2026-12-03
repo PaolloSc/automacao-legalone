@@ -199,3 +199,33 @@ def test_contrato_ausente_aciona_fluxo_do_financeiro_so_com_url(monkeypatch):
     assert "Hon - 0000080/001" in corpo["texto"] and "nao vai" not in corpo["texto"]
     monkeypatch.setattr("automacao_legalone_completa.requests.post", lambda *a, **k: 1 / 0)
     bot._pedir_contrato_ao_financeiro(dados)  # falha do fluxo nao derruba
+
+
+def test_pedido_com_arquivo_do_sharepoint_nao_exige_cnj_e_dedup_pelo_item(c):
+    arq = {"drive_id": "d1", "item_id": "i1", "nome": "2023.02.06 Peticao inicial.docx"}
+    a = c.post("/v1/pedidos", headers=P, json={"arquivo": arq, "tipo_cadastro": "CADASTRO INICIAL"})
+    assert a.status_code == 202
+    assert c.post("/v1/pedidos", headers=P, json={"arquivo": arq, "tipo_cadastro": "CADASTRO INICIAL"}).json()["duplicado"]
+    outro = c.post("/v1/pedidos", headers=P, json={"arquivo": {**arq, "item_id": "i2"}, "tipo_cadastro": "CADASTRO INICIAL"})
+    assert outro.status_code == 202 and outro.json()["id"] != a.json()["id"]
+    p = c.post("/v1/fila/proximo", headers=R).json()
+    assert p["dados"]["arquivo"]["item_id"] == "i1"
+    assert c.post("/v1/pedidos", headers=P, json={"arquivo": {"drive_id": "d"}}).status_code == 422
+    assert c.post("/v1/pedidos", headers=P, json={"arquivo": arq, "cnj": "123"}).status_code == 422
+    assert c.post("/v1/pedidos", headers=P, json={"tipo_cadastro": "x"}).status_code == 422  # sem cnj e sem arquivo
+
+
+def test_baixa_grava_o_cnj_extraido_do_arquivo(c):
+    pid = c.post("/v1/pedidos", headers=P, json={"arquivo": {"drive_id": "d", "item_id": "i"}}).json()["id"]
+    c.post("/v1/fila/proximo", headers=R)
+    c.post(f"/v1/fila/{pid}/baixa", headers=R, json={"ok": True, "processo_id": 5, "cnj": CNJ})
+    assert c.get(f"/v1/pedidos/{pid}", headers=P).json()["cnj"] == "00000000020265030000"
+
+
+def test_contrato_dentro_de_outros_dados_conta_como_informado():
+    from automacao_legalone_completa import AutomacaoLegalOne as A
+    assert A._falta_contrato_honorarios({"outros_dados": {"contrato_honorarios": "Hon - 0000080/001"}}, "CADASTRO_INICIAL") is False
+    assert A._falta_contrato_honorarios({"contrato_honorarios": "Hon - 1"}, "CADASTRO_INICIAL") is False
+    assert A._falta_contrato_honorarios({"outros_dados": {"contrato_honorarios": " "}}, "CADASTRO_INICIAL") is True
+    assert A._falta_contrato_honorarios({}, "CADASTRO_INICIAL") is True
+    assert A._obter_outro_dado({"outros_dados": {"contrato_honorarios": "Hon - 1"}}, "contrato_honorarios") == "Hon - 1"
