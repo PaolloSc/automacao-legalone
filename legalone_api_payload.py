@@ -220,6 +220,77 @@ def build_participants(dados: dict, resolver) -> list[dict]:
     return participants
 
 
+def _tem_valor(v) -> bool:
+    return v not in (None, "", [], {}) and _normalize(v) not in ("nao localizado", "n/a")
+
+
+# CNJ NNNNNNN-DD.AAAA.J.TR.OOOO: J diz a justica e TR o tribunal. Na estadual
+# TR e a UF em ordem alfabetica (Resolucao CNJ 65/2008).
+_JUSTICA_POR_SEGMENTO = {"8": "Justiça Estadual", "5": "Justiça do Trabalho", "4": "Justiça Federal"}
+_UF_POR_TR_ESTADUAL = ("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI "
+                       "RJ RN RS RO RR SC SE SP TO").split()
+
+
+def _q(texto: str) -> str:
+    return str(texto).replace("'", "''")
+
+
+def build_localizacao(dados: dict, resolver) -> dict:
+    """Tribunal, justica, instancia, UF, cidade e comarca do processo, como no
+    modelo 9192 (0011146-54.2026.5.03.0184). Tudo sai do CNJ + 'comarca'
+    ("Betim/MG") + 'instancia' ("1ª"); o que nao resolver fica de fora.
+    comarca (jurisdictionId) so vai com UF e justica (a API exige os tres)."""
+    m = re.search(r"\d{7}-\d{2}\.\d{4}\.(\d)\.(\d{2})\.\d{4}", str(dados.get("cnj") or ""))
+    if not m:
+        return {}
+    segmento, tr = m.group(1), int(m.group(2))
+    out: dict = {}
+
+    justica = resolver.resolve_filtrado("LitigationJustices",
+                                        f"name eq '{_JUSTICA_POR_SEGMENTO.get(segmento, '')}'")
+    comarca, _, uf = str(dados.get("comarca") or "").partition("/")
+    uf = uf.strip()[:2].upper() or (
+        _UF_POR_TR_ESTADUAL[tr - 1] if segmento == "8" and 0 < tr <= 27 else "")
+    estado = resolver.resolve_filtrado("States", f"stateCode eq '{uf}'") if uf else None
+
+    if segmento == "8" and estado:
+        nome_tribunal = ("Tribunal de Justiça do Distrito Federal e dos Territórios" if uf == "DF"
+                         else f"Tribunal de Justiça do Estado de {estado['name']}")
+    elif segmento in ("4", "5"):
+        nome_tribunal = (f"Tribunal Regional {'do Trabalho' if segmento == '5' else 'Federal'} "
+                         f"da {tr}ª Região")
+    else:
+        nome_tribunal = ""
+    tribunal = resolver.resolve_filtrado("LitigationCourts", f"name eq '{_q(nome_tribunal)}'") \
+        if nome_tribunal else None
+    if tribunal:
+        out["courtId"] = tribunal["id"]
+
+    if justica:
+        out["justiceId"] = justica["id"]
+        grau = re.match(r"\s*(\d)", str(dados.get("instancia") or ""))
+        if grau:
+            nivel = resolver.resolve_filtrado(
+                "LitigationLevels", f"name eq '{grau.group(1)}º Grau' and justiceId eq {justica['id']}")
+            if nivel:
+                out["levelId"] = nivel["id"]
+    if estado:
+        out["stateId"] = estado["id"]
+        comarca = comarca.strip()
+        if comarca:
+            cidade = resolver.resolve_filtrado(
+                "Cities", f"name eq '{_q(comarca)}' and stateId eq {estado['id']}")
+            if cidade:
+                out["cityId"] = cidade["id"]
+            if justica:
+                jur = resolver.resolve_filtrado(
+                    "LitigationJurisdictions",
+                    f"name eq '{_q(comarca)}' and stateId eq {estado['id']} and justiceId eq {justica['id']}")
+                if jur:
+                    out["jurisdictionId"] = jur["id"]
+    return out
+
+
 def build_lawsuit_payload(
     dados: dict,
     resolver,
@@ -228,14 +299,22 @@ def build_lawsuit_payload(
     default_office_id: Optional[int] = None,
     default_rating_id: Optional[int] = None,
 ) -> dict:
+    # O Copilot manda valor, contingencia, risco, probabilidade, advogado,
+    # procedimento etc. dentro de outros_dados; o nivel de cima ganha quando
+    # vier preenchido. Sem isso o processo 9195 (02/12/2026) saiu sem nada disso.
+    outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
+    dados = {**{k: v for k, v in outros.items() if _tem_valor(v)},
+             **{k: v for k, v in dados.items() if _tem_valor(v)}}
     payload: dict = {
         "identifierNumber": dados.get("cnj", ""),
         "type": dados.get("tipo") or "Judicial",
         "folder": dados.get("folder") or dados.get("numero_pasta") or dados.get("cnj", ""),
     }
 
-    if dados.get("titulo"):
-        payload["title"] = dados["titulo"]
+    titulo = dados.get("titulo") or " x ".join(
+        str(dados[k]).strip() for k in ("cliente", "contrario") if dados.get(k))
+    if titulo:
+        payload["title"] = titulo
 
     nature_id = resolver.resolve_natureza(dados.get("natureza") or "")
     if nature_id:
@@ -247,11 +326,15 @@ def build_lawsuit_payload(
         payload["responsibleOfficeId"] = default_office_id
         payload["originOfficeId"] = default_office_id
 
-    outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
-    tipo_acao_nome = dados.get("tipo_acao") or outros.get("Tipo de ação") or outros.get("Tipo de acao") or ""
-    action_type_id = resolver.resolve_tipo_acao(tipo_acao_nome)
-    if action_type_id:
-        payload["actionTypeId"] = action_type_id
+    # Tipo de acao: o Copilot nao manda o campo; a natureza ("Ação Ordinária")
+    # ou o procedimento ("Procedimento Comum / Ação Ordinária") costumam ter o nome.
+    candidatos = [dados.get("tipo_acao"), dados.get("Tipo de ação"), dados.get("Tipo de acao"),
+                  dados.get("natureza"), *str(dados.get("procedimento") or "").split("/")]
+    for nome in filter(None, (str(c).strip() for c in candidatos if c)):
+        action_type_id = resolver.resolve_tipo_acao(nome)
+        if action_type_id:
+            payload["actionTypeId"] = action_type_id
+            break
 
     status_id = None
     if dados.get("status_processo") and hasattr(resolver, "resolve_status"):
@@ -315,17 +398,12 @@ def build_lawsuit_payload(
         if risk_id:
             payload["risk"] = {"id": risk_id}
 
-    if dados.get("tribunal") and hasattr(resolver, "resolve_tribunal"):
+    if hasattr(resolver, "resolve_filtrado"):
+        payload.update(build_localizacao(dados, resolver))
+    if "courtId" not in payload and dados.get("tribunal") and hasattr(resolver, "resolve_tribunal"):
         court_id = resolver.resolve_tribunal(dados["tribunal"])
         if court_id:
             payload["courtId"] = court_id
-
-    # jurisdictionId (comarca) exige stateId + justiceId juntos (confirmado
-    # ao vivo: "O campo 'stateId' e obrigatorio quando o campo
-    # 'jurisdictionId' possui valor", idem justiceId) — nao ha dado do
-    # Forms pra resolver esses dois de forma confiavel ainda, entao fica de
-    # fora por enquanto pra nao mandar jurisdictionId sozinho e quebrar o
-    # cadastro. Ver docs/legalone_api_schema.md.
 
     participants = build_participants(dados, resolver)
     if participants:

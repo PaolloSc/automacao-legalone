@@ -35,6 +35,8 @@ STATIC_MAP: dict = {
     # 2 = Cível (GET /LitigationNatures).
     "natureza": {"acao ordinaria": 2, "ordinaria": 2, "procedimento comum": 2,
                  "acao ordinaria procedimento comum": 2, "procedimento comum civel": 2},
+    # Tipo de acao quando so vem a natureza trabalhista (22 = Reclamação trabalhista).
+    "tipo_acao": {"trabalhista": 22},
 }
 
 # GET /customfieldsdefinitions (21/10/2026): unicos campos de lista com

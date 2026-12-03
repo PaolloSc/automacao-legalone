@@ -50,7 +50,9 @@ CUSTOM_FIELDS_FORM = {
 # pela API oficial logo depois, para depender o minimo possivel da tela.
 # Dois PATCHes porque o PATCH e atomico: um id ruim nos pedidos nao pode
 # derrubar o titulo e o tipo de acao.
-PATCH_CAPA = ("title", "actionTypeId", "distributionDate", "oldNumber", "phaseId", "courtId")
+PATCH_CAPA = ("title", "actionTypeId", "distributionDate", "oldNumber", "phaseId")
+# Localizacao em PATCH proprio: um id de cidade/comarca ruim nao derruba a capa.
+PATCH_LOCAL = ("courtId", "justiceId", "levelId", "stateId", "cityId", "jurisdictionId")
 PATCH_EXTRAS = (
     "MonetaryAmountType", "monetaryAmount", "claims", "contingency", "probabilityType",
     "probability", "resultDate", "risk", "result",
@@ -155,7 +157,7 @@ def completar_pela_api(client, novo_id, payload: dict) -> list[str]:
     """PATCH da capa e dos extras pela API oficial e conferencia da capa.
     Devolve avisos; o processo ja existe, entao nada aqui desfaz o cadastro."""
     avisos = []
-    for nome, chaves in (("capa", PATCH_CAPA), ("extras", PATCH_EXTRAS)):
+    for nome, chaves in (("capa", PATCH_CAPA), ("local", PATCH_LOCAL), ("extras", PATCH_EXTRAS)):
         parte = {k: payload[k] for k in chaves if k in payload}
         if not parte:
             continue

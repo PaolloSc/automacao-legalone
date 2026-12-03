@@ -70,9 +70,7 @@ class FieldResolver:
 
         path = _PATHS[kind]
         if path not in self._cache:
-            data = self.client.get_json(path)
-            rows = data.get("value", data) if isinstance(data, dict) else data
-            self._cache[path] = rows if isinstance(rows, list) else []
+            self._cache[path] = self._todas_as_paginas(path)
 
         for row in self._cache[path]:
             row_name = row.get("name") or row.get("description") or row.get("title")
@@ -81,6 +79,34 @@ class FieldResolver:
 
         logger.warning("[RESOLVE] %s nao encontrado: %s", kind, name)
         return None
+
+    def _todas_as_paginas(self, path: str) -> list[dict]:
+        """A API pagina de 30 em 30 (@odata.nextLink). Ler so a 1a pagina
+        deixava 'Ação Ordinária' (66) e o TJMG (170) de fora (03/12/2026)."""
+        rows: list[dict] = []
+        params = None
+        for _ in range(100):  # teto: 3000 linhas
+            data = self.client.get_json(path, params) if params else self.client.get_json(path)
+            pagina = data.get("value", data) if isinstance(data, dict) else data
+            if not isinstance(pagina, list) or not pagina:
+                break
+            rows += pagina
+            if not (isinstance(data, dict) and data.get("@odata.nextLink")):
+                break
+            params = {"$skip": len(rows)}
+        return rows
+
+    def resolve_filtrado(self, path: str, filtro: str) -> Optional[dict]:
+        """Primeira linha de `path` que casa com o $filter OData (cacheado).
+        Para tabelas grandes (Cities, LitigationJurisdictions, LitigationCourts)."""
+        chave = f"{path}?{filtro}"
+        if chave not in self._lookup_cache:
+            data = self.client.get_json(path, {"$filter": filtro, "$top": 1})
+            rows = data.get("value") if isinstance(data, dict) else None
+            self._lookup_cache[chave] = rows[0] if rows else None
+            if not rows:
+                logger.warning("[RESOLVE] %s sem resultado para: %s", path, filtro)
+        return self._lookup_cache[chave]
 
     def resolve_natureza(self, name: Any) -> Optional[int]:
         return self._resolve_table("natureza", name)
