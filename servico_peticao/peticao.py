@@ -6,29 +6,31 @@ Uma inicial de 80 páginas cai nisso. O cadastro só precisa do começo (vara, C
 qualificação das partes) e do fim (pedidos, valor da causa): este serviço devolve
 só essas partes, em texto, e diz o que foi omitido.
 
-Roda na VM atrás do Caddy (/peticao). O arquivo não é guardado.
-  POST /v1/trechos   {nome_arquivo, arquivo_base64} -> {texto, paginas_total, cortado, aviso}
-  GET  /health, /connector.json (Swagger 2.0 para o conector do Power Apps)
+Roda na VM atrás do Caddy (/peticao). O arquivo não é guardado; o texto fica 2 h na memória.
+  GET/POST /enviar          página do advogado (senha no Caddy) -> código de 6 caracteres
+  GET /v1/trechos/{codigo}  ferramenta do Copilot (X-API-Key) -> {texto, paginas_total, cortado, aviso}
+  GET /health, /connector.json (Swagger 2.0 para o conector do Power Apps)
 """
 from __future__ import annotations
 
-import base64
-import binascii
 import hmac
 import io
 import os
 import re
+import secrets
+import time
 import zipfile
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse
 
 LIMITE = 40_000      # texto devolvido ao agente (~10 mil tokens)
 INICIO = 10_000      # cabecalho + qualificacao das partes
 FINAL = 4_000        # fecho: valor da causa, local, data
 BLOCO_DOCX = 3_000   # Word nao tem pagina: blocos deste tamanho
-MAX_ARQUIVO = 20 * 1024 * 1024
+MAX_ARQUIVO = 60 * 1024 * 1024  # inicial de 80 paginas do PJe com imagens
 
 # Titulo de secao no comeco da linha: "DOS PEDIDOS", "VII – DOS PEDIDOS", "7. DO PEDIDO".
 _TITULO = r"^[ \t]*(?:[IVXLC]+|\d+(?:\.\d+)*)?[ \t]*[-–—.)]?[ \t]*D[OA]S?[ \t]+{}"
@@ -138,8 +140,14 @@ def _cortar(partes: list[str], unidade: str) -> dict:
 
 
 # ----------------------------------------------------------------- API
+# Inicial de 80 paginas do PJe passa de 15 MB: o Copilot nao aceita o anexo e o
+# conector so leva ~3,7 MB. Entao o advogado envia o arquivo nesta pagina (senha
+# no Caddy), recebe um codigo e digita no Copilot; a ferramenta busca o texto pelo codigo.
 app = FastAPI(title="Trechos da petição", docs_url=None, redoc_url=None, openapi_url=None)
 BASE = os.environ.get("PETICAO_BASE_URL", "").rstrip("/")
+GUARDA = 2 * 3600  # o texto fica so na memoria, 2 horas
+_LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem 0/O, 1/I
+_textos: dict[str, tuple[float, dict]] = {}
 
 
 def exigir_chave(k):
@@ -149,22 +157,20 @@ def exigir_chave(k):
         raise HTTPException(401, "chave de API ausente ou inválida")
 
 
-class Pedido(BaseModel):
-    arquivo_base64: str
-    nome_arquivo: str = ""
+def _guardar(r: dict) -> str:
+    agora = time.time()
+    for c in [c for c, (ate, _) in _textos.items() if ate < agora]:
+        del _textos[c]
+    codigo = "".join(secrets.choice(_LETRAS) for _ in range(6))
+    _textos[codigo] = (agora + GUARDA, r)
+    return codigo
 
 
-@app.post("/v1/trechos")
-def extrair(p: Pedido, x_api_key: str | None = Header(None)):
-    exigir_chave(x_api_key)
-    try:
-        conteudo = base64.b64decode(p.arquivo_base64, validate=False)
-    except (binascii.Error, ValueError):
-        raise HTTPException(400, "arquivo_base64 inválido")
+def _ler(conteudo: bytes, nome: str) -> dict:
     if not conteudo:
-        raise HTTPException(400, "arquivo vazio: o anexo não chegou")
+        raise HTTPException(400, "arquivo vazio")
     if len(conteudo) > MAX_ARQUIVO:
-        raise HTTPException(413, "arquivo maior que 20 MB")
+        raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
     try:
         partes, unidade = paginas_do_arquivo(conteudo)
     except ValueError as e:
@@ -172,9 +178,31 @@ def extrair(p: Pedido, x_api_key: str | None = Header(None)):
     except Exception as e:  # PDF corrompido/protegido: diz o que houve em vez de 500 mudo
         raise HTTPException(400, f"não consegui ler o arquivo: {type(e).__name__}")
     r = trechos(partes, unidade)
-    print(f"trechos: {p.nome_arquivo!r} {len(conteudo)} bytes, {r['paginas_total']} {unidade}, "
+    print(f"trechos: {nome!r} {len(conteudo)} bytes, {r['paginas_total']} {unidade}, "
           f"cortado={r['cortado']}, {len(r['texto'])} chars", flush=True)  # sem conteudo no log
-    return {**r, "nome_arquivo": p.nome_arquivo}
+    return r
+
+
+@app.post("/enviar")
+async def enviar(request: Request, x_nome_arquivo: str = Header("")):
+    r = await run_in_threadpool(_ler, await request.body(), unquote(x_nome_arquivo))
+    codigo = _guardar(r) if r["texto"] else None
+    return {"codigo": codigo, "paginas_total": r["paginas_total"], "aviso": r["aviso"]}
+
+
+@app.get("/v1/trechos/{codigo}")
+def buscar(codigo: str, x_api_key: str | None = Header(None)):
+    exigir_chave(x_api_key)
+    achado = _textos.get(codigo.strip().upper())
+    if not achado or achado[0] < time.time():
+        raise HTTPException(404, f"código não encontrado ou vencido (vale 2 horas). Envie a petição "
+                                 f"de novo em {BASE}/enviar e use o código novo.")
+    return achado[1]
+
+
+@app.get("/enviar", response_class=HTMLResponse)
+def pagina():
+    return PAGINA
 
 
 @app.get("/health")
@@ -191,25 +219,49 @@ def swagger(base_url: str) -> dict:
     u = urlparse(base_url or "https://exemplo/peticao")
     saida = {"type": "object", "properties": {
         "texto": {"type": "string"}, "paginas_total": {"type": "integer"}, "cortado": {"type": "boolean"},
-        "aviso": {"type": "string"}, "nome_arquivo": {"type": "string"}}}
+        "aviso": {"type": "string"}}}
     return {
         "swagger": "2.0",
-        "info": {"title": "Trechos da Peticao CF", "version": "1.0",
-                 "description": "Le a petição anexada e devolve só o que o cadastro usa (começo e pedidos)."},
+        "info": {"title": "Trechos da Peticao CF", "version": "2.0",
+                 "description": "Texto da petição enviada na página da VM (começo e pedidos)."},
         "host": u.netloc, "basePath": u.path or "/", "schemes": ["https"],
-        "consumes": ["application/json"], "produces": ["application/json"],
+        "produces": ["application/json"],
         "securityDefinitions": {"api_key": {"type": "apiKey", "in": "header", "name": "X-API-Key"}},
         "security": [{"api_key": []}],
-        "paths": {"/v1/trechos": {"post": {
-            "operationId": "LerTrechosPeticao", "summary": "Ler petição anexada",
-            "description": "SEMPRE que o advogado anexar a petição (PDF ou Word), chame esta ferramenta ANTES de "
-                           "extrair e extraia SÓ do texto devolvido. Petições longas voltam com o começo "
-                           "(vara, CNJ, qualificação das partes) e a seção de pedidos até o fim (valor da causa); "
-                           "o meio vem marcado como omitido. Se 'aviso' vier preenchido, mostre ao advogado. "
-                           "Se 'texto' vier vazio, não extraia nada: diga o aviso.",
-            "parameters": [{"in": "body", "name": "body", "required": True, "schema": {
-                "type": "object", "required": ["arquivo_base64"], "properties": {
-                    "arquivo_base64": {"type": "string", "format": "byte",
-                                       "description": "Conteúdo do arquivo anexado no chat"},
-                    "nome_arquivo": {"type": "string", "description": "Nome do arquivo"}}}}],
-            "responses": {"200": {"description": "Trechos", "schema": saida}}}}}}
+        "paths": {"/v1/trechos/{codigo}": {"get": {
+            "operationId": "LerPeticaoPorCodigo", "summary": "Ler petição pelo código",
+            "description": "Use quando o advogado informar o código de 6 letras/números que recebeu ao enviar "
+                           "a petição na página de envio. Extraia SÓ do texto devolvido: petições longas vêm "
+                           "com o começo (vara, CNJ, qualificação das partes) e a seção de pedidos até o fim "
+                           "(valor da causa); o meio vem marcado como omitido. Se 'aviso' vier preenchido, "
+                           "mostre ao advogado.",
+            "parameters": [{"in": "path", "name": "codigo", "required": True, "type": "string",
+                            "description": "Código de 6 caracteres informado pelo advogado"}],
+            "responses": {"200": {"description": "Trechos", "schema": saida},
+                          "404": {"description": "Código não encontrado ou vencido"}}}}}}
+
+
+PAGINA = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Enviar petição</title>
+<style>body{font-family:Segoe UI,Arial,sans-serif;background:#d6d1c9;color:#1a3b34;margin:0;padding:40px 16px}
+main{max-width:520px;margin:auto;background:#fff;border-radius:10px;padding:28px}
+h1{font-size:22px;margin-top:0}button{background:#1a3b34;color:#fff;border:0;border-radius:6px;padding:10px 18px;
+font-size:15px;cursor:pointer}button:disabled{opacity:.5}#codigo{font-size:40px;font-weight:700;letter-spacing:6px;
+margin:12px 0}.aviso{background:#fff6dd;padding:10px;border-radius:6px}</style></head><body><main>
+<h1>Petição longa para o Copilot</h1>
+<p>Envie a petição inicial (PDF ou Word, qualquer tamanho). Pode ser o processo inteiro baixado do PJe:
+só a inicial é usada.</p>
+<p><input type="file" id="arq" accept=".pdf,.docx"></p><p><button id="ir" disabled>Enviar</button></p>
+<div id="saida" aria-live="polite"></div></main><script>
+const arq=document.getElementById('arq'),ir=document.getElementById('ir'),saida=document.getElementById('saida');
+arq.onchange=()=>{ir.disabled=!arq.files.length};
+ir.onclick=async()=>{ir.disabled=true;saida.textContent='Lendo a petição...';
+ try{const r=await fetch('enviar',{method:'POST',body:arq.files[0],
+   headers:{'X-Nome-Arquivo':encodeURIComponent(arq.files[0].name)}});
+  const j=await r.json();saida.innerHTML='';
+  if(!r.ok){saida.textContent='Erro: '+(j.detail||r.status);return}
+  if(j.codigo){saida.innerHTML='<p>Digite no Copilot:</p><div id="codigo"></div><p>Vale por 2 horas.</p>';
+   document.getElementById('codigo').textContent='Petição '+j.codigo}
+  if(j.aviso){const a=document.createElement('p');a.className='aviso';a.textContent=j.aviso;saida.appendChild(a)}
+ }catch(e){saida.textContent='Erro ao enviar: '+e}finally{ir.disabled=false}};
+</script></body></html>"""

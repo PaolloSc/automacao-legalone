@@ -1,5 +1,4 @@
 """Inicial de 80 paginas: o agente recebe so o comeco e os pedidos (dados ficticios)."""
-import base64
 import io
 import sys
 from pathlib import Path
@@ -84,18 +83,23 @@ def test_word_longo_em_blocos():
     assert "Fundamento 200:" not in r["texto"]
 
 
-def test_api_exige_chave_e_devolve_trechos(monkeypatch):
+def test_pagina_devolve_codigo_e_copilot_busca_o_texto(monkeypatch):
     from fastapi.testclient import TestClient
     monkeypatch.setenv("PETICAO_API_KEY", "k" * 48)
     cli = TestClient(peticao.app)
-    corpo = {"arquivo_base64": base64.b64encode(inicial_80_paginas()).decode(), "nome_arquivo": "inicial.pdf"}
-    assert cli.post("/v1/trechos", json=corpo).status_code == 401
-    r = cli.post("/v1/trechos", json=corpo, headers={"X-API-Key": "k" * 48})
-    assert r.status_code == 200 and r.json()["cortado"] and "R$ 50.000,00" in r.json()["texto"]
-    ruim = cli.post("/v1/trechos", json={"arquivo_base64": base64.b64encode(b"oi").decode()},
-                    headers={"X-API-Key": "k" * 48})
-    assert ruim.status_code == 400
-    assert cli.get("/connector.json").json()["paths"]["/v1/trechos"]["post"]["operationId"] == "LerTrechosPeticao"
+    assert "Enviar" in cli.get("/enviar").text
+    r = cli.post("/enviar", content=inicial_80_paginas(), headers={"X-Nome-Arquivo": "inicial%20longa.pdf"})
+    codigo = r.json()["codigo"]
+    assert r.status_code == 200 and len(codigo) == 6 and r.json()["paginas_total"] == 80
+    assert cli.get(f"/v1/trechos/{codigo}").status_code == 401
+    t = cli.get(f"/v1/trechos/ {codigo.lower()} ", headers={"X-API-Key": "k" * 48}).json()
+    assert t["cortado"] and "R$ 50.000,00" in t["texto"]
+    nada = cli.get("/v1/trechos/ZZZZZZ", headers={"X-API-Key": "k" * 48})
+    assert nada.status_code == 404 and "/enviar" in nada.json()["detail"]
+    assert cli.post("/enviar", content=b"oi").status_code == 400
+    assert cli.post("/enviar", content=pdf([[]] * 3)).json()["codigo"] is None  # escaneado: so o aviso
+    op = cli.get("/connector.json").json()["paths"]["/v1/trechos/{codigo}"]["get"]["operationId"]
+    assert op == "LerPeticaoPorCodigo"
 
 
 def test_processo_integral_do_pje_usa_so_a_inicial():
