@@ -12,12 +12,8 @@ import os
 # Garante importação do projeto
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config_automacao import FORMS_TIPOS
 from forms_extractor import FormsExtractor
-from automacao_legalone_completa import (
-    AutomacaoLegalOne,
-    detectar_tipo_forms_pelo_assunto,
-)
+from automacao_legalone_completa import detectar_tipo_forms_pelo_assunto
 
 
 @pytest.mark.parametrize(
@@ -140,19 +136,3 @@ def test_resposta_traz_enunciado_colado_e_roteia_recurso():
     assert dados["cnj"] == "4105424-55.2026.8.26.0000"
     assert dados["vinculo"] == "4028550-54.2025.8.26.0100"
     assert not dados["mapeamento_forms"]["campos"].get("numero_antigo")
-
-
-def test_automacao_cria_extratores_por_natureza():
-    auto = AutomacaoLegalOne(config={"skip_email": True})
-    assert len(auto.forms_extractors) == len(FORMS_TIPOS)
-    for cfg in FORMS_TIPOS:
-        extrator = auto.forms_extractors.get(cfg["assunto_filtro"])
-        assert extrator is not None
-        assert extrator.modulo_mapeamento == cfg["modulo_mapeamento"]
-        # contador e piso por formulário: o cível está na faixa 200 e o
-        # trabalhista na 800 — compartilhar leva a resposta vazia
-        assert extrator.counter_file == cfg["contador"]
-        assert extrator.resposta_minima == cfg["resposta_minima"]
-
-    contadores = [cfg["contador"] for cfg in FORMS_TIPOS]
-    assert len(set(contadores)) == len(contadores)

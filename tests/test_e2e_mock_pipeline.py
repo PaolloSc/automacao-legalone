@@ -47,8 +47,6 @@ def _montar_automacao_fake(monkeypatch) -> alc.AutomacaoLegalOne:
     bot.config = {"modo_automatico": True}
     bot.stats = {"emails_recebidos": 0, "processos_cadastrados": 0, "erros": 0}
     bot.brain = None
-    bot.forms_extractor = None
-    bot.forms_extractor_enhanced = None
     bot.legalone = _FakeLegalOneCadastro()
     # _validar_cnpjs faz um GET real na BrasilAPI pra CNPJ com DV valido
     # (ITAU e' real) — simula API fora do ar, o codigo ja trata isso.
@@ -100,32 +98,16 @@ def test_cadastro_inicial_sem_contrato_de_honorarios_nao_cadastra(monkeypatch):
     assert bot.legalone.chamadas == []
 
 
-def test_forms_use_api_sem_resposta_nova_nao_crasha(monkeypatch):
-    """Regressao do finding de review: extrair_ultima_resposta_via_api() pode
-    devolver None no caminho NORMAL (nada novo, nao so' em erro) — o antigo
-    extrair_dados_forms (Playwright) nunca devolve None. Sem o guard em
-    processar_email(), isso caia direto no dados_processo.get(...) e
-    lancava AttributeError."""
+def test_email_sem_dados_do_copilot_e_ignorado(monkeypatch):
+    """Forms extinto (03/12/2026): sem dados_diretos nao ha' o que cadastrar."""
     bot = _montar_automacao_fake(monkeypatch)
-    bot.forms_extractors = {}
-    fake_extractor = MagicMock()
-    fake_extractor.modulo_mapeamento = "forms_mapping"
-    fake_extractor.extrair_ultima_resposta_via_api.return_value = None
-    fake_extractor.erro_extracao = None
-    bot.forms_extractor = fake_extractor
-    monkeypatch.setenv("FORMS_USE_API", "1")
-
-    email_data = {
+    bot.processar_email({
         "subject": "Cadastro de processos NOVOS LegalOne trabalhista",
         "sender": "forms@microsoft.com",
         "forms_link": "https://forms.cloud.microsoft/...&id=FORM123",
-    }
-
-    bot.processar_email(email_data)  # nao deve lancar AttributeError
-
-    fake_extractor.extrair_ultima_resposta_via_api.assert_called_once()
-    assert bot.stats["processos_cadastrados"] == 0
-    assert bot.stats["erros"] == 0
+    })
+    assert bot.legalone.chamadas == []
+    assert bot.stats["processos_cadastrados"] == 0 and bot.stats["erros"] == 0
 
 
 # ------------------------------------------------------------------

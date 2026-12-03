@@ -46,16 +46,9 @@ try:
 except ImportError:
     OutlookMonitorGraph = None
     OUTLOOK_GRAPH_DISPONIVEL = False
-from forms_extractor import FormsExtractor
 from utils.log_formatter import setup_logging
 from config_automacao import LOGGING_CONFIG, FORMS_TIPOS
 import equipe
-
-try:
-    from forms_extractor_enhanced import EnhancedFormsExtractor
-    ENHANCED_DISPONIVEL = True
-except Exception:
-    ENHANCED_DISPONIVEL = False
 
 from legalone_cadastro import LegalOneCadastro, _titulo_pt
 from forms_mapping import TIPO_TAREFA_POR_CADASTRO as TIPO_TAREFA_TRABALHISTA
@@ -267,23 +260,6 @@ class AutomacaoLegalOne:
         else:
             self.email_mode = None
 
-        # Um extrator por natureza de Forms (trabalhista, cível, etc.)
-        # Cada um carrega seu próprio mapeador de campos.
-        self.forms_extractors = {
-            cfg["assunto_filtro"]: FormsExtractor(
-                modulo_mapeamento=cfg["modulo_mapeamento"],
-                counter_file=cfg.get("contador", "ultimo_processo.txt"),
-                resposta_minima=cfg.get("resposta_minima", 830),
-            )
-            for cfg in FORMS_TIPOS
-        }
-        # Extrator legado único, mantido para compatibilidade de chamadas externas
-        self.forms_extractor = self.forms_extractors.get(
-            FORMS_TIPOS[0]["assunto_filtro"], FormsExtractor()
-        )
-
-        self.forms_extractor_enhanced = EnhancedFormsExtractor() if ENHANCED_DISPONIVEL else None
-
         agentql_api_key = os.getenv("AGENTQL_API_KEY", "")
         env_flag = os.getenv("LEGALONE_USE_AGENTQL")
         if env_flag is None:
@@ -427,33 +403,6 @@ class AutomacaoLegalOne:
                 return valor
 
         return None
-
-    def _merge_enhanced_data(self, dados_base, dados_enhanced):
-        """Mescla dados do extrator enhanced sem sobrescrever valores já existentes"""
-        if not isinstance(dados_enhanced, dict):
-            return dados_base
-
-        # Campos diretos
-        campos = [
-            'cnj', 'tipo_cadastro', 'fase', 'instancia', 'cliente',
-            'contrario', 'advogado', 'comarca', 'valor_causa',
-            'procedimento', 'data_distribuicao', 'risco', 'probabilidade'
-        ]
-
-        for campo in campos:
-            if not dados_base.get(campo) and dados_enhanced.get(campo):
-                dados_base[campo] = dados_enhanced.get(campo)
-
-        # Outros dados
-        outros = dados_base.get('outros_dados') or {}
-        enhanced_outros = dados_enhanced.get('outros_dados') or {}
-        if isinstance(enhanced_outros, dict):
-            for k, v in enhanced_outros.items():
-                if k not in outros and v:
-                    outros[k] = v
-
-        dados_base['outros_dados'] = outros
-        return dados_base
 
     _CNPJ_RE = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}\b")
 
@@ -691,13 +640,13 @@ class AutomacaoLegalOne:
             logger.info("\n" + "="*80)
             logger.info("[EMAIL] NOVO EMAIL!")
             logger.info("="*80)
-            eh_copilot = bool(email_data.get('dados_diretos'))
             logger.info(f"Assunto: {email_data['subject']}")
             logger.info(f"De: {email_data['sender']}")
-            logger.info(f"Origem: {'Power Automate / Copilot' if eh_copilot else 'Microsoft Forms'}")
-            if not eh_copilot:
-                logger.info(f"Link: {email_data['forms_link']}")
             logger.info("="*80)
+            if not email_data.get('dados_diretos'):
+                # O Forms foi extinto (03/12/2026): so' o Copilot traz dados.
+                logger.warning("[IGNORADO] E-mail sem dados do Copilot — nada a cadastrar")
+                return
 
             # Detecta qual Forms chegou (trabalhista, cível, etc.) pelo assunto
             cfg_forms = detectar_tipo_forms_pelo_assunto(email_data.get('subject'))
@@ -705,78 +654,21 @@ class AutomacaoLegalOne:
             natureza_default = cfg_forms['natureza_default']
             logger.info(f"[FORMS] Natureza detectada pelo assunto: {natureza_default} ({modulo_mapeamento})")
 
-            # Runner seguro: envia a corrotina ao event loop persistente para
-            # que os objetos Playwright sobrevivam entre chamadas.
-            def _run_coro_blocking(coro):
-                future = asyncio.run_coroutine_threadsafe(coro, self._async_loop)
-                return future.result()  # bloqueia até terminar
-
-            if eh_copilot:
-                # Dados já extraídos pelo Copilot — pula o Forms completamente
-                logger.info("\n[COPILOT] Usando dados extraídos pelo Copilot Studio...")
-                dados_processo = email_data['dados_diretos']
-                # Garante estrutura mínima esperada pelo restante do pipeline
-                if 'outros_dados' not in dados_processo:
-                    dados_processo['outros_dados'] = {}
-                # Campos extras do Copilot (além dos 10 base) vão pra outros_dados
-                # pra que forms_mapping.py e LegalOneCadastro consigam processar
-                _campos_base = {
-                    'cnj', 'cliente', 'contrario', 'natureza', 'tribunal',
-                    'comarca', 'instancia', 'posicao', 'fase', 'tipo_cadastro',
-                    'outros_dados',
-                }
-                for chave, valor in list(dados_processo.items()):
-                    if chave not in _campos_base and valor:
-                        dados_processo['outros_dados'][chave] = valor
-            else:
-                # Fluxo original: raspa o Forms via Playwright (ou via API
-                # interna do Forms com FORMS_USE_API=1 — ver forms_extractor.py)
-                logger.info("\n🔍 Extraindo dados do Forms...")
-                assunto_detectado = email_data.get('assunto_detectado') or cfg_forms['assunto_filtro']
-                forms_extractor = self.forms_extractors.get(
-                    assunto_detectado,
-                    self.forms_extractor,
-                )
-                logger.info(f"[FORMS] Usando extrator: {forms_extractor.modulo_mapeamento}")
-                FORMS_USE_API = os.getenv("FORMS_USE_API", "0").strip().lower() in ("1", "true", "yes", "sim")
-                if FORMS_USE_API:
-                    dados_processo = forms_extractor.extrair_ultima_resposta_via_api(email_data['forms_link'])
-                    if dados_processo is None:
-                        # Nada de novo (ou sessao expirada — ja logado/setado em
-                        # erro_extracao dentro do metodo) — nada a fazer neste
-                        # ciclo. So' a API pode devolver None aqui: o caminho
-                        # Playwright (extrair_dados_forms) sempre devolve dict.
-                        logger.info(
-                            f"[FORMS-API] Nenhuma resposta nova para processar "
-                            f"({forms_extractor.erro_extracao or 'sem novidades'})"
-                        )
-                        return
-                else:
-                    dados_processo = _run_coro_blocking(
-                        forms_extractor.extrair_dados_forms(email_data['forms_link'])
-                    )
-
-                # Fallback: usa extrator enhanced se faltar CNJ ou dados principais
-                eh_contato = str(dados_processo.get('tipo_entidade') or '').upper() in (
-                    'PESSOA FISICA', 'PESSOA JURIDICA')  # Forms de contato nao tem CNJ
-                if self.forms_extractor_enhanced and not eh_contato and (
-                    not dados_processo.get('cnj') or not dados_processo.get('outros_dados')
-                ):
-                    if modulo_mapeamento != 'forms_mapping':
-                        # EnhancedFormsExtractor nao recebe modulo_mapeamento -- e'
-                        # generico/trabalhista por dentro. Para Civel (ou outra
-                        # natureza) o fallback pode perder ou sobrescrever campos
-                        # especificos; sem aviso isso passava em silencio.
-                        logger.warning(
-                            f"[FALLBACK] FormsExtractor Enhanced e' generico e nao "
-                            f"conhece '{modulo_mapeamento}' — campos especificos "
-                            f"dessa natureza podem sair incompletos, conferir manualmente."
-                        )
-                    logger.info("[FALLBACK] Usando FormsExtractor Enhanced...")
-                    dados_enhanced = _run_coro_blocking(
-                        self.forms_extractor_enhanced.extract_with_playwright_soup(email_data['forms_link'])
-                    )
-                    dados_processo = self._merge_enhanced_data(dados_processo, dados_enhanced)
+            logger.info("\n[COPILOT] Usando dados extraídos pelo Copilot Studio...")
+            dados_processo = email_data['dados_diretos']
+            # Garante estrutura mínima esperada pelo restante do pipeline
+            if 'outros_dados' not in dados_processo:
+                dados_processo['outros_dados'] = {}
+            # Campos extras do Copilot (além dos 10 base) vão pra outros_dados
+            # pra que forms_mapping.py e LegalOneCadastro consigam processar
+            _campos_base = {
+                'cnj', 'cliente', 'contrario', 'natureza', 'tribunal',
+                'comarca', 'instancia', 'posicao', 'fase', 'tipo_cadastro',
+                'outros_dados',
+            }
+            for chave, valor in list(dados_processo.items()):
+                if chave not in _campos_base and valor:
+                    dados_processo['outros_dados'][chave] = valor
 
             # ----- START missing field mapping -----
             # Ensure required fields are present at top level for LegalOneCadastro
@@ -936,7 +828,7 @@ class AutomacaoLegalOne:
                         **(dados_processo or {}),
                         'erro': (dados_processo or {}).get('erro_extracao')
                                 or 'CNJ ausente ou inválido na extração',
-                        'contexto': 'extracao_copilot' if eh_copilot else 'extracao_forms',
+                        'contexto': 'extracao_copilot',
                     },
                 )
                 return
@@ -1621,7 +1513,7 @@ class AutomacaoLegalOne:
         try:
             logger.info(f"\n{formatter.SYMBOLS['star']} INICIANDO AUTOMAÇÃO LEGALONE")
             logger.info(f"{formatter._get_separator('=', 80)}")
-            logger.info(f"{formatter.SYMBOLS['arrow']} Monitorando: {self.config['outlook']['assunto_filtro']}")
+            logger.info(f"{formatter.SYMBOLS['arrow']} Monitorando: e-mails do Copilot ({OutlookMonitorGraph.COPILOT_ASSUNTO if OutlookMonitorGraph else '-'})")
             logger.info(f"{formatter.SYMBOLS['arrow']} Intervalo: {self.config['outlook']['intervalo_checagem']}s")
             logger.info(f"{formatter.SYMBOLS['arrow']} Modo: {'AUTOMÁTICO' if self.config['modo_automatico'] else 'MANUAL'}")
             logger.info(f"{formatter._get_separator('=', 80)}")
@@ -1649,16 +1541,9 @@ class AutomacaoLegalOne:
             self.mostrar_estatisticas()
 
     def _shutdown_async_loop(self):
-        """Fecha o forms_extractor e desliga o event loop persistente."""
+        """Desliga o event loop persistente."""
         try:
             if hasattr(self, '_async_loop') and self._async_loop.is_running():
-                future = asyncio.run_coroutine_threadsafe(
-                    self.forms_extractor.fechar_forms(), self._async_loop
-                )
-                try:
-                    future.result(timeout=10)
-                except Exception:
-                    pass
                 self._async_loop.call_soon_threadsafe(self._async_loop.stop)
                 self._async_thread.join(timeout=5)
         except Exception:
@@ -1669,7 +1554,7 @@ def main():
     """Função principal"""
     print(f"""
     {formatter._get_separator('=', 80)}
-    {formatter.SYMBOLS['star']} AUTOMAÇÃO LEGALONE - OUTLOOK + FORMS
+    {formatter.SYMBOLS['star']} AUTOMAÇÃO LEGALONE - OUTLOOK + COPILOT
     
     {formatter.SYMBOLS['arrow']} Monitora emails e cadastra processos automaticamente
     {formatter._get_separator('=', 80)}
@@ -1679,11 +1564,10 @@ def main():
     print("   1. Automático (cadastra sem confirmação)")
     print("   2. Manual (pede confirmação)")
     print("   3. Teste (apenas monitora, não cadastra)")
-    print("   4. Forms Direto (pula Outlook, insere link do Forms)")
 
     while True:
-        escolha = input("\nOpção (1/2/3/4): ").strip()
-        if escolha in ['1', '2', '3', '4']:
+        escolha = input("\nOpção (1/2/3): ").strip()
+        if escolha in ['1', '2', '3']:
             break
         print("[ERRO] Opção inválida!")
 
@@ -1697,38 +1581,6 @@ def main():
     else:
         print("\n[OK] Modo TESTE")
         config['modo_automatico'] = False
-
-    if escolha == '4':
-        print("\n[OK] Modo FORMS DIRETO - Pula monitoramento do Outlook")
-        config['modo_automatico'] = True
-        config['skip_email'] = True
-        automacao = AutomacaoLegalOne(config)
-
-        while True:
-            link = input("\nCole o link do Forms (ou 'sair' para encerrar): ").strip()
-            if link.lower() in ('sair', 'exit', 'q', 'quit'):
-                print("\n[FIM] Encerrando.")
-                automacao._shutdown_async_loop()
-                automacao.mostrar_estatisticas()
-                break
-            if not link:
-                print("[ERRO] Link vazio!")
-                continue
-
-            email_fake = {
-                'subject': 'Forms Direto (manual)',
-                'sender': 'usuario@manual',
-                'forms_link': link,
-            }
-            automacao.processar_email(email_fake)
-
-            continuar = input("\nProcessar outro link? (s/n): ").strip().lower()
-            if continuar != 's':
-                print("\n[FIM] Encerrando.")
-                automacao._shutdown_async_loop()
-                automacao.mostrar_estatisticas()
-                break
-        return
 
     intervalo = input("\nIntervalo em segundos (padrão 300): ").strip()
     if intervalo.isdigit():
@@ -1745,15 +1597,10 @@ def main():
             print("\n" + "="*80)
             print("[EMAIL] EMAIL DETECTADO (TESTE):")
             print("="*80)
-            eh_copilot = bool(email_data.get('dados_diretos'))
+            dados = email_data.get('dados_diretos') or {}
             print(f"Assunto: {email_data['subject']}")
-            print(f"Fonte: {'Power Automate / Copilot' if eh_copilot else 'Microsoft Forms'}")
-            if eh_copilot:
-                dados = email_data['dados_diretos']
-                print(f"CNJ: {dados.get('cnj', 'N/A')}")
-                print(f"Cliente: {dados.get('cliente', 'N/A')}")
-            else:
-                print(f"Link: {email_data.get('forms_link', 'N/A')}")
+            print(f"CNJ: {dados.get('cnj', 'N/A')}")
+            print(f"Cliente: {dados.get('cliente', 'N/A')}")
             print("="*80)
             print("[AVISO]  Em modo normal, seria cadastrado automaticamente")
 
