@@ -80,7 +80,11 @@ class _PaginaEntrar:
 
     def goto(self, url, **_):
         self.gotos.append(url)
-        self.url = self._depois if url == APP_URL else "https://flpa.novajus.com.br/home"
+        # o escritorio passa pelo signon por um instante antes de assentar (03/12)
+        self.url = "https://signon.thomsonreuters.com/?x" if url == APP_URL else "https://flpa.novajus.com.br/home"
+
+    def wait_for_timeout(self, ms):
+        self.url = self._depois
 
     def title(self):
         return "Legal One"
@@ -88,6 +92,8 @@ class _PaginaEntrar:
 
 def _cad_entrar(monkeypatch, url_depois_do_app):
     monkeypatch.setattr("legalone_cadastro.time.sleep", lambda *_a, **_k: None)
+    relogio = iter(range(0, 10_000, 5))
+    monkeypatch.setattr("legalone_cadastro.time.time", lambda: next(relogio))
     cad = LegalOneCadastro(username="u", password="p")
     cad.page = _PaginaEntrar(url_depois_do_app)
     cad._agentql_context = lambda *_a, **_k: None

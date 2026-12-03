@@ -4577,7 +4577,8 @@ class LegalOneCadastro:
         else:
             logger.info("✅ Sessão recuperada com sucesso!")
         self.page.goto(APP_URL, wait_until="domcontentloaded")
-        if self._pagina_e_login():
+        # O redirect passa pelo signon por um instante (visto 03/12): espera assentar.
+        if not self._aguardar_volta_ao_legalone(timeout=30):
             # A sessao do login nao valeu no dominio do escritorio.
             logger.error(f"[LOGIN] Logado em {LOGIN_URL}, mas {APP_URL} pediu login de novo")
             return False
