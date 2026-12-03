@@ -120,8 +120,8 @@ def test_vara_procedimento_pedidos_e_campos_como_o_modelo_9192():
     assert fora == ["Pedido inventado"]  # vira aviso no e-mail, nao some calado
     assert p["courtPanel"] == {"id": 4} and p["courtPanelNumberText"] == "46"
     assert p["procedure"] == {"id": 5}
-    assert p["customFields"] == [{"customFieldId": 3655, "dateValue": "2026-11-27T00:00:00Z"},
-                                 {"customFieldId": 3764, "listItemIdValue": 100}]
+    # data da citacao nao e gravada (IA inventa); so vai para o e-mail
+    assert p["customFields"] == [{"customFieldId": 3764, "listItemIdValue": 100}]
     assert [c["claim"]["id"] for c in p["claims"]] == [24, 52]  # fora do catalogo fica de fora
     assert p["claims"][0]["claimRatings"][0]["Rating"] == {"id": 1}  # "Principal", obrigatoria
 
@@ -187,3 +187,13 @@ def test_pedidos_como_o_agente_manda_hoje():
     texto = ("Trabalhista: Horas Extras; Trabalhista: Adicional de Insalubridade; "
              "Trabalhista: Multa do art. 477 da CLT; Trabalhista: Honorários Advocatícios")
     assert [r.resolve_claim_type(p["pedido"]) for p in _pedidos(texto)] == [0, 1, 2, 3]
+
+
+def test_resumo_da_ia_para_o_advogado_conferir():
+    from legalone_api_payload import resumo_da_ia
+    r = dict(resumo_da_ia({"pedidos": "x", "outros_dados": {
+        "pedidos": "Trabalhista: Horas Extras; Reflexos", "vara": "5ª Vara do Trabalho",
+        "data_citacao": "20/11/2026", "responsabilidade": "NAO LOCALIZADO"}}))
+    assert r["Pedidos"] == "x"  # nivel de cima ganha, como no payload
+    assert r["Vara"] == "5ª Vara do Trabalho" and "Responsabilidade" not in r
+    assert r["Data da citação"].startswith("20/11/2026 (NAO gravada")

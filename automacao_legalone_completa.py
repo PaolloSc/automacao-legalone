@@ -1423,6 +1423,13 @@ class AutomacaoLegalOne:
         ped_html = (
             f'<p style="color:{ped_cor};"><strong>Pedidos:</strong> {preenchidos}/{total}</p>'
         )
+        from legalone_api_payload import resumo_da_ia
+        ia = resumo_da_ia(dados_processo)
+        if ia:  # o robo nao tem a peticao: so o advogado consegue pegar o que a IA inventou
+            ped_html += ('<p><strong>Preenchido pela IA, confira na peticao antes de validar:</strong></p>'
+                         '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;">'
+                         + "".join(f'<tr><th align="left">{k}</th><td>{_html_escape(v)}</td></tr>' for k, v in ia)
+                         + '</table>')
 
         # Processo que ja existia nao teve cadastro: o email nao pode dizer que teve.
         pasta_existente = (

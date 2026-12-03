@@ -339,15 +339,28 @@ CF_DATA_CITACAO, CF_RESPONSABILIDADE = 3655, 3764
 
 
 def build_custom_fields(dados: dict, resolver) -> list[dict]:
+    # Data da citacao NAO vai: peticao inicial quase nunca tem, e o que o
+    # Copilot manda ai costuma ser inventado (03/12/2026). So aparece no e-mail.
     campos = []
-    data = _data_br_para_iso(dados.get("data_citacao"))
-    if data:
-        campos.append({"customFieldId": CF_DATA_CITACAO, "dateValue": data})
     if dados.get("responsabilidade") and hasattr(resolver, "resolve_responsabilidade"):
         item = resolver.resolve_responsabilidade(dados["responsabilidade"])
         if item:
             campos.append({"customFieldId": CF_RESPONSABILIDADE, "listItemIdValue": item})
     return campos
+
+
+def resumo_da_ia(dados: dict) -> list[tuple[str, str]]:
+    """O que o Copilot extraiu para o cadastro, para o advogado conferir no
+    e-mail antes de validar: o robo nao tem a peticao para checar."""
+    outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
+    d = {**{k: v for k, v in outros.items() if _tem_valor(v)},
+         **{k: v for k, v in dados.items() if _tem_valor(v)}}
+    linhas = [("Pedidos", "; ".join(p.get("pedido") or "" for p in _pedidos(d.get("pedidos")))),
+              ("Vara", d.get("vara")), ("Procedimento", d.get("procedimento")),
+              ("Responsabilidade", d.get("responsabilidade")),
+              ("Data da citação", d.get("data_citacao") and
+               f"{d['data_citacao']} (NAO gravada: conferir no mandado e lançar à mão)")]
+    return [(k, str(v)) for k, v in linhas if v]
 
 
 def build_lawsuit_payload(
