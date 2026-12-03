@@ -36,6 +36,10 @@ def _normalize(value: Any) -> str:
     return " ".join(text.split())
 
 
+def _sem_conectivos(value: Any) -> str:
+    return " ".join(w for w in _normalize(value).split() if w not in ("de", "da", "do", "das", "dos", "e"))
+
+
 def _only_digits(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())
 
@@ -246,6 +250,9 @@ class FieldResolver:
         candidatos = [
             row for row in self._cache["litigationclaimtypename"]
             if _normalize(row.get("description")) == key
+        ] or [  # "Multa do Artigo 477 da CLT" == "Multa artigo 477 clt" (Copilot, 03/12/2026)
+            row for row in self._cache["litigationclaimtypename"]
+            if _sem_conectivos(row.get("description")) == _sem_conectivos(name)
         ]
         if not candidatos:
             logger.warning("[RESOLVE] pedido nao encontrado no catalogo: %s", name)

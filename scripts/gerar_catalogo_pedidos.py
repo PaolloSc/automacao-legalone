@@ -37,7 +37,10 @@ linhas = [
 ]
 for nid in sorted(por_nat, key=lambda i: -len(por_nat[i])):
     if nid in naturezas:
-        linhas += [f"## {naturezas[nid]}", "", "; ".join(sorted(por_nat[nid], key=str.lower)), ""]
+        # Um pedido por linha, com a natureza: a busca do Copilot le o arquivo em
+        # trechos, e uma linha com 257 nomes so voltava pela metade (03/12/2026).
+        nat = naturezas[nid]
+        linhas += [f"## Pedidos {nat}", ""] + [f"- {nat}: {p}" for p in sorted(por_nat[nid], key=str.lower)] + [""]
 destino = os.path.join(RAIZ, "docs", "copilot", "catalogo_pedidos.md")
 open(destino, "w", encoding="utf-8").write("\n".join(linhas))
 print(destino, sum(len(v) for v in por_nat.values()), "pedidos")

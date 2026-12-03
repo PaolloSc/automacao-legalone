@@ -161,3 +161,11 @@ def test_pedidos_e_campos_vao_pelas_rotas_proprias():
     assert ("PATCH", "Lawsuits/1/customfields/500", {"dateValue": "x"}) in c.chamadas
     assert ("POST", "Lawsuits/1/customfields", {"customFieldId": 3764, "listItemIdValue": 100}) in c.chamadas
     assert not any("claims" in b for m, p, b in c.chamadas if p == "Lawsuits/1")
+
+
+def test_pedido_casa_sem_conectivos():
+    class Cat:
+        def get_json(self, path, params=None):
+            return {"value": [{"id": 7, "description": "Multa artigo 477 clt", "linksNature": []}]}
+
+    assert FieldResolver(Cat()).resolve_claim_type("Multa do Artigo 477 da CLT") == 7

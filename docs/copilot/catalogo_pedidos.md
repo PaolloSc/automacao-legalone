@@ -10,46 +10,602 @@ pedidos com o NOME EXATO abaixo, da natureza do processo.
 - `data_citacao`: DD/MM/AAAA, só se constar nos autos.
 - `responsabilidade`: Direta, Subsidiária ou Solidária (do cliente).
 
-## Trabalhista
+## Pedidos Trabalhista
 
-1/3 condicional das férias; 13º Salario Proporcional; 13º Salário; Abono assiduidade; Acidente de trabalho; Adicional acumulo de função; Adicional comissão; Adicional de Assiduidade; Adicional de Insalubridade; Adicional de insalubridade de 40% e reflexos; Adicional de insalubridade e reflexos + multa do art. 477 da CLT.; Adicional de Penosidade; Adicional de Periculosidade; Adicional de Transferência; Adicional de Turno; Adicional desvio de função; Adicional Noturno; Ajuda de custo; Aluguel do veículo; Anotação CTPS; Antecipação de Tutela; Anulação auto; Apresentação de Documentos; Assinatura CTPS; Atraso dos diretos rescisórios; Auto de Infração Anulado; Auxilio Cesta Alimentação; Auxilio Creche; Auxílio alimentação; Auxílio Doença; Auxílio Funeral; Auxílio Maternidade; Aviso Prévio; Aviso prévio indenizado; Ação anulatória de debito fiscal; Baixa CTPS; Beneficios CCT; Benefício de quebra de caixa; Benefícios convencionais; Bonificações; Café da manhã; Cartões de ponto; CD/SD; Complementação de Aposentadoria; Complemento de Depósito do FGTS; Contribuição social; Contribuições previdenciárias; Correção monetária; Cota PDC; Custas processuais; Dano existencial; Dano Material (pensão por morte); Danos Materiais; Danos Morais; Declaratório; Declaração da nulidade da dispensa; Depósito de FGTS; Desconsideração da personalidade Jurídica; Desconsideração da personalidade Jurídica Inverso; Desconstituição de AI; Descontos indevidos; Descumprimento de determinação administrativa; Desdobramentos; Despesas; Devolução de multa administrativa; Devolução desconto; Devolução passagem aérea; Diferencia salariais; Diferença do adicional de periculosidade; Diferença pelos dias de substituição; Diferença premiação; Diferença rescisão; Diferença Salarial; Dobras salariais; Documentação rescisória; Domingos e feriados; Domingos e feriados trabalhados e reflexos; Domingos trabalhados; Encargos; Enquadramento sindical; Entrega das guias CD/SD; Entrega das guias TRCT; Entrega de RAIS´s; Entrega/Retificação/Indenização - PPP; Equiparação salarial; Estabilidade gestacional; Estabilidade provisória; Estabilidade provisória - gestante; Execução; Execução de contribuição previdenciária; Feriado; FGTS; FGTS rescisão; FGTS+40%; Fornecimento vitalício de medicação; Fretes; Férias; Férias + 1/3; Férias em dobro; Férias Proporcionais; Gastos com veículo; Gorjetas; Gratificação de função; Homologação acordo extrajudicial; Homologação de transação extrajudicial; Honorário Sucumbenciais; Honorários advocatícios; Honorários advocatícios sucumbenciais; Honorários Periciais; Horas BIB; Horas BIP; Horas de Sobreaviso; Horas Extras; Horas extras e reflexos; Horas extras interjornada e reflexos; Horas extras intrajornada e reflexos; Horas In itinere; Horas intervalares; Horas intrajornadas; Horas suprimidas; Ilegitimidade ou legitimidade; Ilicitude de terceirização; Indenização adicional; Indenização artigo 479 clt; Indenização estabilidade; Indenização estabilidade acidentária/doença; Indenização estabilidade Cipa; Indenização estabilidade gravídica; Indenização Período Estabilitário Gestacional; Indenização PIS; Indenização por danos estéticos; Indenização por danos extrapatrimoniais; Indenização por danos materiais; Indenização por danos morais; Indenização por dispensa discriminatória; Indenização prevista na lei 9.029/95; Indenização seguro desemprego; Indenização Substitutiva; Indenização trintídio; INSS; Intervalo art. 67 da CLT; intervalo artigo 384 clt; Intervalo artigo 72 clt; Intervalo interjornada; Intervalo intrajornada; Intimação; Investigação; Juros; Justiça gratuita; Laudo Técnico de Condições Ambientais do Trabalho - LTCAT; Licitude da terceirização; Liminar; Manutenção de posse e propriedade; Multa; Multa Act; Multa artigo 467 clt; Multa artigo 477 clt; Multa CTPS; Multa das CCTs; Multa do art 479; Multa FGTS; Multa Normativa; Multa por ato atentatório a dignidade da justiça; Multa por embargos protelatórios; Multa por litigância de má fé; Multas convencionais; Nulidade da decisão; Nulidade da dispensa; Nulidade do contrato; Nulidade do contrato temporário; Nulidade do pedido de demissão; Nulidade dos autos de infração; Outros; Pagamento; Pagamento de dívida; Pagamento de verbas rescisórias; Parcelas Seguro-desemprego; Participação nos lucros; Penhora de Imóvel; Pensão; Pensão vitalícia; Plano de saúde; Plano odontológico; PLR; Preenchimento da cota de menor aprendiz; Prescrição; Programa de Controle Médico de Saúde Ocupacional - PCMSO; Programa de Participação no Resultado PPR; Programa de Prevenção de Riscos Ambientais - PPRA; Projeção do aviso prévio sobre as férias proporcionais; Prêmios; Quitação do crédito exequendo; Recisão indireta; Recolhimento; Reconhecimento de vínculo; Reconhecimento de vínculo e reflexos; Reflexo adicional de insalubridade 40% no aviso previo.; Reflexo da diferença salarial; Reflexo em aviso prévio; Reflexo hora intrajornada; Reflexos da premiação; Reflexos de salário; Reflexos do adicional de insalubridade; Reflexos do adicional de tranferência; Reflexos do adicional por acúmulo de função; Reflexos em férias; Reflexos equiparação salarial; Reflexos horas In itinere; Reflexos intervalo interjornada; Reflexos nas verbas; Reflexos por ausência de intervalo térmico; Reflexos sobre RSR's; Reforma da decisão; Regime de precatório; Reintegração a função; Remunerações e proventos; Reparação dos vícios construtivos alegados na Inicial; Repouso semanal remunerado; Rescisão decisão; Responsabilidade direta; Responsabilidade Subsidiária; Restituição de multa administrativa; Retificação CTPs; Reversão da Justa Causa; Salario Família; Salario Maternidade; Saldo de salario; Salário in natura; Salário indenização; Salário pago a titulo de Diárias; salário retido; Salário Substituição; Salários; Salários vencidos; Salários vincendos; Seguro obrigatório; Sobreaviso; Tempo de espera; Tempo de prontidão; Tempo à disposição; Termo de ajustamento de conduta (TAC); Ticket alimentação; Ticket refeição; Transporte para acompanhamento médico; Turnos de revezamento; Unicidade contratual; Vale alimentação; vale compras; Vale cultura; Vale Transporte; Validação de ACT; Verbas incontroversas; Verbas Rescisórias; Verbas Trabalhistas; Vínculo; Vínculo de emprego
+- Trabalhista: 1/3 condicional das férias
+- Trabalhista: 13º Salario Proporcional
+- Trabalhista: 13º Salário
+- Trabalhista: Abono assiduidade
+- Trabalhista: Acidente de trabalho
+- Trabalhista: Adicional acumulo de função
+- Trabalhista: Adicional comissão
+- Trabalhista: Adicional de Assiduidade
+- Trabalhista: Adicional de Insalubridade
+- Trabalhista: Adicional de insalubridade de 40% e reflexos
+- Trabalhista: Adicional de insalubridade e reflexos + multa do art. 477 da CLT.
+- Trabalhista: Adicional de Penosidade
+- Trabalhista: Adicional de Periculosidade
+- Trabalhista: Adicional de Transferência
+- Trabalhista: Adicional de Turno
+- Trabalhista: Adicional desvio de função
+- Trabalhista: Adicional Noturno
+- Trabalhista: Ajuda de custo
+- Trabalhista: Aluguel do veículo
+- Trabalhista: Anotação CTPS
+- Trabalhista: Antecipação de Tutela
+- Trabalhista: Anulação auto
+- Trabalhista: Apresentação de Documentos
+- Trabalhista: Assinatura CTPS
+- Trabalhista: Atraso dos diretos rescisórios
+- Trabalhista: Auto de Infração Anulado
+- Trabalhista: Auxilio Cesta Alimentação
+- Trabalhista: Auxilio Creche
+- Trabalhista: Auxílio alimentação
+- Trabalhista: Auxílio Doença
+- Trabalhista: Auxílio Funeral
+- Trabalhista: Auxílio Maternidade
+- Trabalhista: Aviso Prévio
+- Trabalhista: Aviso prévio indenizado
+- Trabalhista: Ação anulatória de debito fiscal
+- Trabalhista: Baixa CTPS
+- Trabalhista: Beneficios CCT
+- Trabalhista: Benefício de quebra de caixa
+- Trabalhista: Benefícios convencionais
+- Trabalhista: Bonificações
+- Trabalhista: Café da manhã
+- Trabalhista: Cartões de ponto
+- Trabalhista: CD/SD
+- Trabalhista: Complementação de Aposentadoria
+- Trabalhista: Complemento de Depósito do FGTS
+- Trabalhista: Contribuição social
+- Trabalhista: Contribuições previdenciárias
+- Trabalhista: Correção monetária
+- Trabalhista: Cota PDC
+- Trabalhista: Custas processuais
+- Trabalhista: Dano existencial
+- Trabalhista: Dano Material (pensão por morte)
+- Trabalhista: Danos Materiais
+- Trabalhista: Danos Morais
+- Trabalhista: Declaratório
+- Trabalhista: Declaração da nulidade da dispensa
+- Trabalhista: Depósito de FGTS
+- Trabalhista: Desconsideração da personalidade Jurídica
+- Trabalhista: Desconsideração da personalidade Jurídica Inverso
+- Trabalhista: Desconstituição de AI
+- Trabalhista: Descontos indevidos
+- Trabalhista: Descumprimento de determinação administrativa
+- Trabalhista: Desdobramentos
+- Trabalhista: Despesas
+- Trabalhista: Devolução de multa administrativa
+- Trabalhista: Devolução desconto
+- Trabalhista: Devolução passagem aérea
+- Trabalhista: Diferencia salariais
+- Trabalhista: Diferença do adicional de periculosidade
+- Trabalhista: Diferença pelos dias de substituição
+- Trabalhista: Diferença premiação
+- Trabalhista: Diferença rescisão
+- Trabalhista: Diferença Salarial
+- Trabalhista: Dobras salariais
+- Trabalhista: Documentação rescisória
+- Trabalhista: Domingos e feriados
+- Trabalhista: Domingos e feriados trabalhados e reflexos
+- Trabalhista: Domingos trabalhados
+- Trabalhista: Encargos
+- Trabalhista: Enquadramento sindical
+- Trabalhista: Entrega das guias CD/SD
+- Trabalhista: Entrega das guias TRCT
+- Trabalhista: Entrega de RAIS´s
+- Trabalhista: Entrega/Retificação/Indenização - PPP
+- Trabalhista: Equiparação salarial
+- Trabalhista: Estabilidade gestacional
+- Trabalhista: Estabilidade provisória
+- Trabalhista: Estabilidade provisória - gestante
+- Trabalhista: Execução
+- Trabalhista: Execução de contribuição previdenciária
+- Trabalhista: Feriado
+- Trabalhista: FGTS
+- Trabalhista: FGTS rescisão
+- Trabalhista: FGTS+40%
+- Trabalhista: Fornecimento vitalício de medicação
+- Trabalhista: Fretes
+- Trabalhista: Férias
+- Trabalhista: Férias + 1/3
+- Trabalhista: Férias em dobro
+- Trabalhista: Férias Proporcionais
+- Trabalhista: Gastos com veículo
+- Trabalhista: Gorjetas
+- Trabalhista: Gratificação de função
+- Trabalhista: Homologação acordo extrajudicial
+- Trabalhista: Homologação de transação extrajudicial
+- Trabalhista: Honorário Sucumbenciais
+- Trabalhista: Honorários advocatícios
+- Trabalhista: Honorários advocatícios sucumbenciais
+- Trabalhista: Honorários Periciais
+- Trabalhista: Horas BIB
+- Trabalhista: Horas BIP
+- Trabalhista: Horas de Sobreaviso
+- Trabalhista: Horas Extras
+- Trabalhista: Horas extras e reflexos
+- Trabalhista: Horas extras interjornada e reflexos
+- Trabalhista: Horas extras intrajornada e reflexos
+- Trabalhista: Horas In itinere
+- Trabalhista: Horas intervalares
+- Trabalhista: Horas intrajornadas
+- Trabalhista: Horas suprimidas
+- Trabalhista: Ilegitimidade ou legitimidade
+- Trabalhista: Ilicitude de terceirização
+- Trabalhista: Indenização adicional
+- Trabalhista: Indenização artigo 479 clt
+- Trabalhista: Indenização estabilidade
+- Trabalhista: Indenização estabilidade acidentária/doença
+- Trabalhista: Indenização estabilidade Cipa
+- Trabalhista: Indenização estabilidade gravídica
+- Trabalhista: Indenização Período Estabilitário Gestacional
+- Trabalhista: Indenização PIS
+- Trabalhista: Indenização por danos estéticos
+- Trabalhista: Indenização por danos extrapatrimoniais
+- Trabalhista: Indenização por danos materiais
+- Trabalhista: Indenização por danos morais
+- Trabalhista: Indenização por dispensa discriminatória
+- Trabalhista: Indenização prevista na lei 9.029/95
+- Trabalhista: Indenização seguro desemprego
+- Trabalhista: Indenização Substitutiva
+- Trabalhista: Indenização trintídio
+- Trabalhista: INSS
+- Trabalhista: Intervalo art. 67 da CLT
+- Trabalhista: intervalo artigo 384 clt
+- Trabalhista: Intervalo artigo 72 clt
+- Trabalhista: Intervalo interjornada
+- Trabalhista: Intervalo intrajornada
+- Trabalhista: Intimação
+- Trabalhista: Investigação
+- Trabalhista: Juros
+- Trabalhista: Justiça gratuita
+- Trabalhista: Laudo Técnico de Condições Ambientais do Trabalho - LTCAT
+- Trabalhista: Licitude da terceirização
+- Trabalhista: Liminar
+- Trabalhista: Manutenção de posse e propriedade
+- Trabalhista: Multa
+- Trabalhista: Multa Act
+- Trabalhista: Multa artigo 467 clt
+- Trabalhista: Multa artigo 477 clt
+- Trabalhista: Multa CTPS
+- Trabalhista: Multa das CCTs
+- Trabalhista: Multa do art 479
+- Trabalhista: Multa FGTS
+- Trabalhista: Multa Normativa
+- Trabalhista: Multa por ato atentatório a dignidade da justiça
+- Trabalhista: Multa por embargos protelatórios
+- Trabalhista: Multa por litigância de má fé
+- Trabalhista: Multas convencionais
+- Trabalhista: Nulidade da decisão
+- Trabalhista: Nulidade da dispensa
+- Trabalhista: Nulidade do contrato
+- Trabalhista: Nulidade do contrato temporário
+- Trabalhista: Nulidade do pedido de demissão
+- Trabalhista: Nulidade dos autos de infração
+- Trabalhista: Outros
+- Trabalhista: Pagamento
+- Trabalhista: Pagamento de dívida
+- Trabalhista: Pagamento de verbas rescisórias
+- Trabalhista: Parcelas Seguro-desemprego
+- Trabalhista: Participação nos lucros
+- Trabalhista: Penhora de Imóvel
+- Trabalhista: Pensão
+- Trabalhista: Pensão vitalícia
+- Trabalhista: Plano de saúde
+- Trabalhista: Plano odontológico
+- Trabalhista: PLR
+- Trabalhista: Preenchimento da cota de menor aprendiz
+- Trabalhista: Prescrição
+- Trabalhista: Programa de Controle Médico de Saúde Ocupacional - PCMSO
+- Trabalhista: Programa de Participação no Resultado PPR
+- Trabalhista: Programa de Prevenção de Riscos Ambientais - PPRA
+- Trabalhista: Projeção do aviso prévio sobre as férias proporcionais
+- Trabalhista: Prêmios
+- Trabalhista: Quitação do crédito exequendo
+- Trabalhista: Recisão indireta
+- Trabalhista: Recolhimento
+- Trabalhista: Reconhecimento de vínculo
+- Trabalhista: Reconhecimento de vínculo e reflexos
+- Trabalhista: Reflexo adicional de insalubridade 40% no aviso previo.
+- Trabalhista: Reflexo da diferença salarial
+- Trabalhista: Reflexo em aviso prévio
+- Trabalhista: Reflexo hora intrajornada
+- Trabalhista: Reflexos da premiação
+- Trabalhista: Reflexos de salário
+- Trabalhista: Reflexos do adicional de insalubridade
+- Trabalhista: Reflexos do adicional de tranferência
+- Trabalhista: Reflexos do adicional por acúmulo de função
+- Trabalhista: Reflexos em férias
+- Trabalhista: Reflexos equiparação salarial
+- Trabalhista: Reflexos horas In itinere
+- Trabalhista: Reflexos intervalo interjornada
+- Trabalhista: Reflexos nas verbas
+- Trabalhista: Reflexos por ausência de intervalo térmico
+- Trabalhista: Reflexos sobre RSR's
+- Trabalhista: Reforma da decisão
+- Trabalhista: Regime de precatório
+- Trabalhista: Reintegração a função
+- Trabalhista: Remunerações e proventos
+- Trabalhista: Reparação dos vícios construtivos alegados na Inicial
+- Trabalhista: Repouso semanal remunerado
+- Trabalhista: Rescisão decisão
+- Trabalhista: Responsabilidade direta
+- Trabalhista: Responsabilidade Subsidiária
+- Trabalhista: Restituição de multa administrativa
+- Trabalhista: Retificação CTPs
+- Trabalhista: Reversão da Justa Causa
+- Trabalhista: Salario Família
+- Trabalhista: Salario Maternidade
+- Trabalhista: Saldo de salario
+- Trabalhista: Salário in natura
+- Trabalhista: Salário indenização
+- Trabalhista: Salário pago a titulo de Diárias
+- Trabalhista: salário retido
+- Trabalhista: Salário Substituição
+- Trabalhista: Salários
+- Trabalhista: Salários vencidos
+- Trabalhista: Salários vincendos
+- Trabalhista: Seguro obrigatório
+- Trabalhista: Sobreaviso
+- Trabalhista: Tempo de espera
+- Trabalhista: Tempo de prontidão
+- Trabalhista: Tempo à disposição
+- Trabalhista: Termo de ajustamento de conduta (TAC)
+- Trabalhista: Ticket alimentação
+- Trabalhista: Ticket refeição
+- Trabalhista: Transporte para acompanhamento médico
+- Trabalhista: Turnos de revezamento
+- Trabalhista: Unicidade contratual
+- Trabalhista: Vale alimentação
+- Trabalhista: vale compras
+- Trabalhista: Vale cultura
+- Trabalhista: Vale Transporte
+- Trabalhista: Validação de ACT
+- Trabalhista: Verbas incontroversas
+- Trabalhista: Verbas Rescisórias
+- Trabalhista: Verbas Trabalhistas
+- Trabalhista: Vínculo
+- Trabalhista: Vínculo de emprego
 
-## Cível
+## Pedidos Cível
 
-A Concessão Tutela de Urgência; Abstenção de atos expropriatórios; Abstenção de exigir ou impedir o protesto; Abstenção de protesto; Adequação do valor da execução ao valor devido; Admissão do recurso especial; Agravo de Instrumento; Aluguel-pena/ Aluguel-indenização; Antecipação de Tutela; Anulatória de Protesto com Indenização por Danos Morais; Anulação da decisão; Anulação de acórdão de agravo de instrumento; Anulação de multa; Anulação de Registro; Anulação do acórdão de apelação; Anulação do Acórdão de Apelação e julgamento das nulidades do contrato; Anulação do julgamento de 1º grau; Aperfeiçoamento do Acordão para constar os artigos 186 e 927 do CC/02; Aplicação do índice; Apresentação da intimação; Apresentação de defesa; Apresentação de Documentos; Autorizações do loteamento; Ação de Consignação de Chaves; Ação de Indenização; Ação de obrigação de fazer c/c indenizatória; Ação Declaratória; Ação Ordinária; Ação Revisional; Bens sujeitos à penhora; Carta precatória; Cassação do acórdão de apelação; Cessão de créditos; Citação; Citação do Réu; Citação dos requeridos; Citação por Oficial de Justiça de Ação Promoção de Vendas no processo 5132970-88.2023.8.09.0051; Cobrança de cheque; Cobrança de taxas; Concessão de Efeito Suspensivo; Condenar o Réu a pagar o valor por ele estimado da ação; Condenação da outra parte nos ônus sucumbenciais; Condenação no pagamento do valor de R$ 4.225,47 (quatro mil duzentos e vinte e cinco reais e quarenta e sete centavos), pela utilização dos serviços d; Conhecimento do Agravo Interno; Conhecimento do RESP; Contraprestação pela ocupação do imóvel de sua propriedade; Contrato Bancário; Convocação dos cotistas para aporte de capital no Recorrido; Cumprimento da decisão; Cumprimento de proposta feita e aceita; Danos Materiais; Danos Morais; Declaração de "sem efeito" das Portarias nº002/24 e nº003/24; Declaração de ausência de nulidade da garantia; Declaração de inexistência do débito; Declaração de isenção; Declaração de nulidade; Declaração de resolução do contrato; Declaração de solidariedade; Decote de Valores por abusividade contratual; Deferir o processamento deste pedido de recuperação judicial; Desbloqueio de valor; Desconsideração da personalidade Jurídica; Determinar o Ofício à JUCEMG; Determinar que o Impetrado lavre o protesto; Devolução de Desconto Indevido; Devolução de Valores Pagos; Devolução dos estornos; Devolução em Dobro; Direito líquido e certo ao protesto do documento; Divisão de propriedade; Efeito Suspensivo dos Embargos à Execução; Embargos de declaração; Embargos de terceiro; Esclarecimentos do Acórdão de Apelação; Execução; Execução de dívida; Exibição de documentos; Expedição de ofício ao Colégio Notarial do Brasil; Expedição de ofício à B3 para o impedimento das negociações das cotas do Recorrido (FCCQ11).; Extinta a dívida em razão da ocorrência de força maior/caso fortuita; Extinta a execução em razão ausência de memória de cálculo suficiente; Extinção da divida ou revisão das condições contratuais; Extinção da execução; Extinção de condomínio; FGTS; Fim da suspensão do processo; Fixar data para vistoria e avaliação das benfeitorias do imóvel; Fixação da competência para processar e julgar; Fixação de Aluguel; Fixação de honorários advocatícios; Fixação do valor da condenação; Honorário Sucumbenciais; Honorários advocatícios; Ilegitimidade ou legitimidade; Inclusão de imóvel no Formal de Partilha; Indeferimento da pericia técnica; Indeferimento da Tutela de Urgência - reforma decisão; Indenização art. 22.1 da Convenção de Montreal (atraso no transporte de pessoas); Indenização art. 22.2 da Convenção de Montreal (extravio de bagagem); Indenização art. 24 da Resolução 400 da ANAC (overbooking); Indenização de Seguro de Vida à beneficiários; Indenização por danos materiais; Indenização por danos materiais (avaria bagagem); Indenização por danos materiais (downgrade de passagem); Indenização por danos morais; Indenização Securitária; Indenizações; Intimação; intimação de Augusto; Intimação para esclarecimentos, quanto ao resgate de cotas de Fundos de Investimentos em que o Recorrido era cotista; Inversão do ônus da Prova; Julgamento de embargos; Juntada de documentos societários e balanços das empresas.; Justiça gratuita; Liminar; Lucros cessantes; Manutenção da suspensão da execução; Medida liminar; Multa; Multa contratual; Multa do artigo 523 do CPC; Multa por litigância de má fé; Necessidade de intimação prévia do exequente; Notificação do Protesto aos protestados, com constituição em mora; Nulidade das licenças/ autorizações; Não conhecimento do agravo de instrumento; Não realização de audiência conciliatório; Obrigação de fazer; Obrigação de não fazer; Obtenção de relatório; Omissão no enfrentamento das diligências frutíferas; Omissão quanto ao laudo médico; Oposição às CDA´s; Pagamento; Pagamento - Execução de uma nota promissória; Pagamento de dívida; Pagamento de título de Crédito; Pagamento dos ônus processuais; Pagamento mensal de aluguel; Pede o não reconhecimento de Prescrição; Penhora; Penhora de Imóvel; Perdas e danos; Pesquisa de bens e direitos; Prescrição intercorrente; Prestação de Alimentos e despesas com o falecimento; Procedência dos pedidos; Proibição de cobrança de multas pelas Rés; Prosseguimento da avaliação das cotas indicadas a penhora; Provas; Providências ao impedimento do resgate, cessão, negociação e transferência de cotas da FIP Conquest; Provimento Integral do Recurso; Reativação imediata da conta; Reconhecimento da natureza de adesão dos contratos; Reconhecimento da união estável; Reconhecimento de grupo econômico; Recuperação das mensagens excluídas; Recurso; Recálculo do saldo devedor; Redistribuição do ônus sucumbencial; Reforma; Reforma da decisão; Reforma da decisão de inadmissão do recurso; Reforma da sentença; Reforma do acórdão; Reforma do acórdão de apelação; Reformar a decisão que inadmitiu o Recurso Especial; Registro de Marca; Reintegração do 1º Autor como Coordenador Médico do Hospital São Lucas; Reintegração dos autores como diretor e vice-diretor clínico do Hospital São Lucas; Renovação; Renovação Locação; Reparação ambiental; Reparação dos vícios construtivos alegados na Inicial; Rescisão Contratual; Rescisão Contratual em razão de inadimplemento, com indenização por danos morais e materiais: Dano Moral; Ressarcimento; Ressarcimento de taxas; Restituição; Restituição de direitos inerentes aos cargos; Restituição dos dias de mandato dos autores; Restituição dos valores; Retificação do reconhecimento da imissão da posse; Retificação e regularização da demonstração financeira e contábil; Retirada do CPF de Órgãos de Defesa do Crédito; Retratação da decisão de inadmissão do recurso; Revisional de Aluguel; Revisão de cláusula em razão da teoria da imprevisibilidade; Revogação da Decisão; Revogação do efeito suspensivo; Subsidiariamente, que o Réu seja condenado a pagar fração a ser arbitrada por V. Exa. do valor por ele estimado da ação.; Suprir a omissão verificada; Suspensão da inscrição; Suspensão das licenças; Suspensão dos efeitos da sentença dos Embargos à Execução.; Suspensão dos efeitos do protesto registrado sob o protocolo 314549; Tempestividade do Agravo de Instrumento; Titulos; Tutela provisória de urgência; Tutela Recursal Antecipada de Urgência; Valor a pagar; Valor de aluguel pleiteado; Vedação de protestos em razão de dívida fundada no Contrato
+- Cível: A Concessão Tutela de Urgência
+- Cível: Abstenção de atos expropriatórios
+- Cível: Abstenção de exigir ou impedir o protesto
+- Cível: Abstenção de protesto
+- Cível: Adequação do valor da execução ao valor devido
+- Cível: Admissão do recurso especial
+- Cível: Agravo de Instrumento
+- Cível: Aluguel-pena/ Aluguel-indenização
+- Cível: Antecipação de Tutela
+- Cível: Anulatória de Protesto com Indenização por Danos Morais
+- Cível: Anulação da decisão
+- Cível: Anulação de acórdão de agravo de instrumento
+- Cível: Anulação de multa
+- Cível: Anulação de Registro
+- Cível: Anulação do acórdão de apelação
+- Cível: Anulação do Acórdão de Apelação e julgamento das nulidades do contrato
+- Cível: Anulação do julgamento de 1º grau
+- Cível: Aperfeiçoamento do Acordão para constar os artigos 186 e 927 do CC/02
+- Cível: Aplicação do índice
+- Cível: Apresentação da intimação
+- Cível: Apresentação de defesa
+- Cível: Apresentação de Documentos
+- Cível: Autorizações do loteamento
+- Cível: Ação de Consignação de Chaves
+- Cível: Ação de Indenização
+- Cível: Ação de obrigação de fazer c/c indenizatória
+- Cível: Ação Declaratória
+- Cível: Ação Ordinária
+- Cível: Ação Revisional
+- Cível: Bens sujeitos à penhora
+- Cível: Carta precatória
+- Cível: Cassação do acórdão de apelação
+- Cível: Cessão de créditos
+- Cível: Citação
+- Cível: Citação do Réu
+- Cível: Citação dos requeridos
+- Cível: Citação por Oficial de Justiça de Ação Promoção de Vendas no processo 5132970-88.2023.8.09.0051
+- Cível: Cobrança de cheque
+- Cível: Cobrança de taxas
+- Cível: Concessão de Efeito Suspensivo
+- Cível: Condenar o Réu a pagar o valor por ele estimado da ação
+- Cível: Condenação da outra parte nos ônus sucumbenciais
+- Cível: Condenação no pagamento do valor de R$ 4.225,47 (quatro mil duzentos e vinte e cinco reais e quarenta e sete centavos), pela utilização dos serviços d
+- Cível: Conhecimento do Agravo Interno
+- Cível: Conhecimento do RESP
+- Cível: Contraprestação pela ocupação do imóvel de sua propriedade
+- Cível: Contrato Bancário
+- Cível: Convocação dos cotistas para aporte de capital no Recorrido
+- Cível: Cumprimento da decisão
+- Cível: Cumprimento de proposta feita e aceita
+- Cível: Danos Materiais
+- Cível: Danos Morais
+- Cível: Declaração de "sem efeito" das Portarias nº002/24 e nº003/24
+- Cível: Declaração de ausência de nulidade da garantia
+- Cível: Declaração de inexistência do débito
+- Cível: Declaração de isenção
+- Cível: Declaração de nulidade
+- Cível: Declaração de resolução do contrato
+- Cível: Declaração de solidariedade
+- Cível: Decote de Valores por abusividade contratual
+- Cível: Deferir o processamento deste pedido de recuperação judicial
+- Cível: Desbloqueio de valor
+- Cível: Desconsideração da personalidade Jurídica
+- Cível: Determinar o Ofício à JUCEMG
+- Cível: Determinar que o Impetrado lavre o protesto
+- Cível: Devolução de Desconto Indevido
+- Cível: Devolução de Valores Pagos
+- Cível: Devolução dos estornos
+- Cível: Devolução em Dobro
+- Cível: Direito líquido e certo ao protesto do documento
+- Cível: Divisão de propriedade
+- Cível: Efeito Suspensivo dos Embargos à Execução
+- Cível: Embargos de declaração
+- Cível: Embargos de terceiro
+- Cível: Esclarecimentos do Acórdão de Apelação
+- Cível: Execução
+- Cível: Execução de dívida
+- Cível: Exibição de documentos
+- Cível: Expedição de ofício ao Colégio Notarial do Brasil
+- Cível: Expedição de ofício à B3 para o impedimento das negociações das cotas do Recorrido (FCCQ11).
+- Cível: Extinta a dívida em razão da ocorrência de força maior/caso fortuita
+- Cível: Extinta a execução em razão ausência de memória de cálculo suficiente
+- Cível: Extinção da divida ou revisão das condições contratuais
+- Cível: Extinção da execução
+- Cível: Extinção de condomínio
+- Cível: FGTS
+- Cível: Fim da suspensão do processo
+- Cível: Fixar data para vistoria e avaliação das benfeitorias do imóvel
+- Cível: Fixação da competência para processar e julgar
+- Cível: Fixação de Aluguel
+- Cível: Fixação de honorários advocatícios
+- Cível: Fixação do valor da condenação
+- Cível: Honorário Sucumbenciais
+- Cível: Honorários advocatícios
+- Cível: Ilegitimidade ou legitimidade
+- Cível: Inclusão de imóvel no Formal de Partilha
+- Cível: Indeferimento da pericia técnica
+- Cível: Indeferimento da Tutela de Urgência - reforma decisão
+- Cível: Indenização art. 22.1 da Convenção de Montreal (atraso no transporte de pessoas)
+- Cível: Indenização art. 22.2 da Convenção de Montreal (extravio de bagagem)
+- Cível: Indenização art. 24 da Resolução 400 da ANAC (overbooking)
+- Cível: Indenização de Seguro de Vida à beneficiários
+- Cível: Indenização por danos materiais
+- Cível: Indenização por danos materiais (avaria bagagem)
+- Cível: Indenização por danos materiais (downgrade de passagem)
+- Cível: Indenização por danos morais
+- Cível: Indenização Securitária
+- Cível: Indenizações
+- Cível: Intimação
+- Cível: intimação de Augusto
+- Cível: Intimação para esclarecimentos, quanto ao resgate de cotas de Fundos de Investimentos em que o Recorrido era cotista
+- Cível: Inversão do ônus da Prova
+- Cível: Julgamento de embargos
+- Cível: Juntada de documentos societários e balanços das empresas.
+- Cível: Justiça gratuita
+- Cível: Liminar
+- Cível: Lucros cessantes
+- Cível: Manutenção da suspensão da execução
+- Cível: Medida liminar
+- Cível: Multa
+- Cível: Multa contratual
+- Cível: Multa do artigo 523 do CPC
+- Cível: Multa por litigância de má fé
+- Cível: Necessidade de intimação prévia do exequente
+- Cível: Notificação do Protesto aos protestados, com constituição em mora
+- Cível: Nulidade das licenças/ autorizações
+- Cível: Não conhecimento do agravo de instrumento
+- Cível: Não realização de audiência conciliatório
+- Cível: Obrigação de fazer
+- Cível: Obrigação de não fazer
+- Cível: Obtenção de relatório
+- Cível: Omissão no enfrentamento das diligências frutíferas
+- Cível: Omissão quanto ao laudo médico
+- Cível: Oposição às CDA´s
+- Cível: Pagamento
+- Cível: Pagamento - Execução de uma nota promissória
+- Cível: Pagamento de dívida
+- Cível: Pagamento de título de Crédito
+- Cível: Pagamento dos ônus processuais
+- Cível: Pagamento mensal de aluguel
+- Cível: Pede o não reconhecimento de Prescrição
+- Cível: Penhora
+- Cível: Penhora de Imóvel
+- Cível: Perdas e danos
+- Cível: Pesquisa de bens e direitos
+- Cível: Prescrição intercorrente
+- Cível: Prestação de Alimentos e despesas com o falecimento
+- Cível: Procedência dos pedidos
+- Cível: Proibição de cobrança de multas pelas Rés
+- Cível: Prosseguimento da avaliação das cotas indicadas a penhora
+- Cível: Provas
+- Cível: Providências ao impedimento do resgate, cessão, negociação e transferência de cotas da FIP Conquest
+- Cível: Provimento Integral do Recurso
+- Cível: Reativação imediata da conta
+- Cível: Reconhecimento da natureza de adesão dos contratos
+- Cível: Reconhecimento da união estável
+- Cível: Reconhecimento de grupo econômico
+- Cível: Recuperação das mensagens excluídas
+- Cível: Recurso
+- Cível: Recálculo do saldo devedor
+- Cível: Redistribuição do ônus sucumbencial
+- Cível: Reforma
+- Cível: Reforma da decisão
+- Cível: Reforma da decisão de inadmissão do recurso
+- Cível: Reforma da sentença
+- Cível: Reforma do acórdão
+- Cível: Reforma do acórdão de apelação
+- Cível: Reformar a decisão que inadmitiu o Recurso Especial
+- Cível: Registro de Marca
+- Cível: Reintegração do 1º Autor como Coordenador Médico do Hospital São Lucas
+- Cível: Reintegração dos autores como diretor e vice-diretor clínico do Hospital São Lucas
+- Cível: Renovação
+- Cível: Renovação Locação
+- Cível: Reparação ambiental
+- Cível: Reparação dos vícios construtivos alegados na Inicial
+- Cível: Rescisão Contratual
+- Cível: Rescisão Contratual em razão de inadimplemento, com indenização por danos morais e materiais: Dano Moral
+- Cível: Ressarcimento
+- Cível: Ressarcimento de taxas
+- Cível: Restituição
+- Cível: Restituição de direitos inerentes aos cargos
+- Cível: Restituição dos dias de mandato dos autores
+- Cível: Restituição dos valores
+- Cível: Retificação do reconhecimento da imissão da posse
+- Cível: Retificação e regularização da demonstração financeira e contábil
+- Cível: Retirada do CPF de Órgãos de Defesa do Crédito
+- Cível: Retratação da decisão de inadmissão do recurso
+- Cível: Revisional de Aluguel
+- Cível: Revisão de cláusula em razão da teoria da imprevisibilidade
+- Cível: Revogação da Decisão
+- Cível: Revogação do efeito suspensivo
+- Cível: Subsidiariamente, que o Réu seja condenado a pagar fração a ser arbitrada por V. Exa. do valor por ele estimado da ação.
+- Cível: Suprir a omissão verificada
+- Cível: Suspensão da inscrição
+- Cível: Suspensão das licenças
+- Cível: Suspensão dos efeitos da sentença dos Embargos à Execução.
+- Cível: Suspensão dos efeitos do protesto registrado sob o protocolo 314549
+- Cível: Tempestividade do Agravo de Instrumento
+- Cível: Titulos
+- Cível: Tutela provisória de urgência
+- Cível: Tutela Recursal Antecipada de Urgência
+- Cível: Valor a pagar
+- Cível: Valor de aluguel pleiteado
+- Cível: Vedação de protestos em razão de dívida fundada no Contrato
 
-## Tributária
+## Pedidos Tributária
 
-Abstenção da exigência de valores; Antecipação de Tutela; Anulatória dos autos de infração lavrados; Anulação da Notificação para Saldar Débitos nº402/2024; Apresentação de contrarrazões; Cobrança de ISSQN; Cobrança de taxas; Compensação; Concessão dos efeitos da tutela recursal em juízo monocrático; Concessão Integral da Segurança Pleiteada; Conhecimento e provimento do Agravo de Instrumento; Correção de informação; Cumprimento da decisão; Custas processuais; Danos Materiais; Danos Morais; Devolução de Desconto Indevido; Devolução de Valores Pagos; Devolução em Dobro; Direito à compensação ou restituição via precatório; Direito à isenção da contribuição previdenciária; Direito à isenção do imposto de renda; Débito tributário; Expedição de ofício à Autoridade Coatora; Extinção da execução; Honorários advocatícios; Ilegitimidade ou legitimidade; Liminar; Medida liminar; Nulidade dos autos de infração; Oposição às CDA´s; Pedido principal; Pedido subsidiário; Produção de prova oral; Reconhecer o direito liquido e certo de efetuar o recolhimento da contribuição previdenciária sobre a receita bruta; Reconhecimento de direito líquido e certo; Recurso; Reforma da decisão; Restituição da contribuição previdenciária; Restituição do imposto de renda; Seja provido integralmente o presente Recurso Especial; Substituição de perito; Suspensão de exigibilidade; Tutela Recursal Antecipada de Urgência
+- Tributária: Abstenção da exigência de valores
+- Tributária: Antecipação de Tutela
+- Tributária: Anulatória dos autos de infração lavrados
+- Tributária: Anulação da Notificação para Saldar Débitos nº402/2024
+- Tributária: Apresentação de contrarrazões
+- Tributária: Cobrança de ISSQN
+- Tributária: Cobrança de taxas
+- Tributária: Compensação
+- Tributária: Concessão dos efeitos da tutela recursal em juízo monocrático
+- Tributária: Concessão Integral da Segurança Pleiteada
+- Tributária: Conhecimento e provimento do Agravo de Instrumento
+- Tributária: Correção de informação
+- Tributária: Cumprimento da decisão
+- Tributária: Custas processuais
+- Tributária: Danos Materiais
+- Tributária: Danos Morais
+- Tributária: Devolução de Desconto Indevido
+- Tributária: Devolução de Valores Pagos
+- Tributária: Devolução em Dobro
+- Tributária: Direito à compensação ou restituição via precatório
+- Tributária: Direito à isenção da contribuição previdenciária
+- Tributária: Direito à isenção do imposto de renda
+- Tributária: Débito tributário
+- Tributária: Expedição de ofício à Autoridade Coatora
+- Tributária: Extinção da execução
+- Tributária: Honorários advocatícios
+- Tributária: Ilegitimidade ou legitimidade
+- Tributária: Liminar
+- Tributária: Medida liminar
+- Tributária: Nulidade dos autos de infração
+- Tributária: Oposição às CDA´s
+- Tributária: Pedido principal
+- Tributária: Pedido subsidiário
+- Tributária: Produção de prova oral
+- Tributária: Reconhecer o direito liquido e certo de efetuar o recolhimento da contribuição previdenciária sobre a receita bruta
+- Tributária: Reconhecimento de direito líquido e certo
+- Tributária: Recurso
+- Tributária: Reforma da decisão
+- Tributária: Restituição da contribuição previdenciária
+- Tributária: Restituição do imposto de renda
+- Tributária: Seja provido integralmente o presente Recurso Especial
+- Tributária: Substituição de perito
+- Tributária: Suspensão de exigibilidade
+- Tributária: Tutela Recursal Antecipada de Urgência
 
-## Administrativo
+## Pedidos Administrativo
 
-Abstenção de exigir ou impedir o protesto; Apresentação da intimação; Concessão de Efeito Suspensivo; Condenação nas Custas Recursais; Determinar que o Impetrado lavre o protesto; Devolução de Valores Pagos; Direito líquido e certo ao protesto do documento; FGTS; Ilegitimidade ou legitimidade; Indenização por danos materiais; Indenização por danos morais; Pagamento dos ônus processuais; Prescrição intercorrente; Proibição de conceder alvará; Reforma da decisão; Registro de Marca; Suspensão das cobranças; Suspensão das licenças
+- Administrativo: Abstenção de exigir ou impedir o protesto
+- Administrativo: Apresentação da intimação
+- Administrativo: Concessão de Efeito Suspensivo
+- Administrativo: Condenação nas Custas Recursais
+- Administrativo: Determinar que o Impetrado lavre o protesto
+- Administrativo: Devolução de Valores Pagos
+- Administrativo: Direito líquido e certo ao protesto do documento
+- Administrativo: FGTS
+- Administrativo: Ilegitimidade ou legitimidade
+- Administrativo: Indenização por danos materiais
+- Administrativo: Indenização por danos morais
+- Administrativo: Pagamento dos ônus processuais
+- Administrativo: Prescrição intercorrente
+- Administrativo: Proibição de conceder alvará
+- Administrativo: Reforma da decisão
+- Administrativo: Registro de Marca
+- Administrativo: Suspensão das cobranças
+- Administrativo: Suspensão das licenças
 
-## Previdenciária
+## Pedidos Previdenciária
 
-Antecipação de Tutela; Aposentadoria Especial; Auxílio Doença; Auxílio Funeral; Auxílio Maternidade; Complementação de Aposentadoria; Danos Materiais; Danos Morais; Honorários advocatícios; Justiça gratuita; Liminar
+- Previdenciária: Antecipação de Tutela
+- Previdenciária: Aposentadoria Especial
+- Previdenciária: Auxílio Doença
+- Previdenciária: Auxílio Funeral
+- Previdenciária: Auxílio Maternidade
+- Previdenciária: Complementação de Aposentadoria
+- Previdenciária: Danos Materiais
+- Previdenciária: Danos Morais
+- Previdenciária: Honorários advocatícios
+- Previdenciária: Justiça gratuita
+- Previdenciária: Liminar
 
-## Ambiental
+## Pedidos Ambiental
 
-Antecipação de Tutela; Citação do MPMG; Citação do Réu; Danos Materiais; Danos Morais; Liminar; Medida liminar; Nulidade das licenças/ autorizações; Restituição dos valores; Revogação da Tutela de Urgência
+- Ambiental: Antecipação de Tutela
+- Ambiental: Citação do MPMG
+- Ambiental: Citação do Réu
+- Ambiental: Danos Materiais
+- Ambiental: Danos Morais
+- Ambiental: Liminar
+- Ambiental: Medida liminar
+- Ambiental: Nulidade das licenças/ autorizações
+- Ambiental: Restituição dos valores
+- Ambiental: Revogação da Tutela de Urgência
 
-## Empresarial
+## Pedidos Empresarial
 
-A interrupção da prescrição pela apresentação do título de crédito em juízo de inventário ou em concurso de credores com consequente reconhecimento da; Antecipação de Tutela; Citação; Concessão da Gratuidade processual à Recorrente; Declaração de prescrição da dívida; Dissolução parcial da sociedade; Não conhecimento do agravo de instrumento; Procedência dos pedidos; Provas; Suspensão e revogação do impedimento de registro de novos atos de exclusão de sócio
+- Empresarial: A interrupção da prescrição pela apresentação do título de crédito em juízo de inventário ou em concurso de credores com consequente reconhecimento da
+- Empresarial: Antecipação de Tutela
+- Empresarial: Citação
+- Empresarial: Concessão da Gratuidade processual à Recorrente
+- Empresarial: Declaração de prescrição da dívida
+- Empresarial: Dissolução parcial da sociedade
+- Empresarial: Não conhecimento do agravo de instrumento
+- Empresarial: Procedência dos pedidos
+- Empresarial: Provas
+- Empresarial: Suspensão e revogação do impedimento de registro de novos atos de exclusão de sócio
 
-## Penal
+## Pedidos Penal
 
-Antecipação de Tutela; Condenação previstas nos artigos 139 e 141, inciso III do código penal; Custas processuais; Danos Materiais; Danos Morais; Liminar
+- Penal: Antecipação de Tutela
+- Penal: Condenação previstas nos artigos 139 e 141, inciso III do código penal
+- Penal: Custas processuais
+- Penal: Danos Materiais
+- Penal: Danos Morais
+- Penal: Liminar
 
-## Constitucional
+## Pedidos Constitucional
 
-Antecipação de Tutela; Danos Materiais; Danos Morais; Liminar
+- Constitucional: Antecipação de Tutela
+- Constitucional: Danos Materiais
+- Constitucional: Danos Morais
+- Constitucional: Liminar
 
-## Família
+## Pedidos Família
 
-Reconhecimento de Testamento; Revogação da Tutela de Urgência; Valor e duração da pensão alimentícia
+- Família: Reconhecimento de Testamento
+- Família: Revogação da Tutela de Urgência
+- Família: Valor e duração da pensão alimentícia
 
-## Criminal
+## Pedidos Criminal
 
-Apresentação de explicações
+- Criminal: Apresentação de explicações
