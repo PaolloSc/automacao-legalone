@@ -10,6 +10,8 @@ ROW_BQI = {"Id": 7, "Value": "Hon - 0000001/001", "Pasta": "Hon - 0000001/001",
            "ContratanteId": 139, "ContratanteText": "BQI Imoveis LTDA"}
 ROW_PRO_BONO = {"Id": 92, "Value": "Hon - 0000080/001", "Pasta": "Hon - 0000080/001",
                 "ContratanteId": 1559, "ContratanteText": "Pro bono"}
+ROW_OUTRO = {"Id": 93, "Value": "Hon - 0000080/001", "Pasta": "Hon - 0000080/001",
+             "ContratanteId": 555, "ContratanteText": "Outro Cliente SA"}
 PAYLOAD = {
     "identifierNumber": "0000123-95.2026.4.01.9999", "title": "[TESTE] x", "natureId": 7,
     "actionTypeId": 15, "statusId": 1, "responsibleOfficeId": 1, "originOfficeId": 1,
@@ -131,8 +133,15 @@ def sem_contrario(monkeypatch):
 
 
 def test_contrato_de_outro_contratante_bloqueia():
-    with pytest.raises(h.CadastroBloqueado, match="Pro bono"):
-        h.escolher_contrato([ROW_PRO_BONO], "Hon - 0000080/001", 139)
+    with pytest.raises(h.CadastroBloqueado, match="BQI Imoveis"):
+        h.escolher_contrato([ROW_BQI], "Hon - 0000001/001", 999)
+
+
+def test_contrato_pro_bono_e_coringa_vale_para_qualquer_cliente():
+    assert h.escolher_contrato([ROW_PRO_BONO], "Hon - 0000080/001", 139)["Id"] == 92
+    # contrato do proprio cliente continua preferido quando o numero e o mesmo
+    assert h.escolher_contrato([ROW_PRO_BONO, {**ROW_BQI, "Value": "Hon - 0000080/001", "Pasta": "Hon - 0000080/001"}],
+                               "Hon - 0000080/001", 139)["Id"] == 7
 
 
 def test_contrato_inexistente_bloqueia():
@@ -178,10 +187,10 @@ def test_processo_ja_existente_nao_posta_e_cai_no_robo():
 
 
 def test_contrato_de_outro_cliente_bloqueia_sem_postar():
-    page = Page([ROW_PRO_BONO])
+    page = Page([ROW_OUTRO])
     r = h.cadastrar_processo_http(page, {**DADOS, "contrato_honorarios": "Hon - 0000080/001"},
                                   CadApi(Client([[]])))
-    assert r["bloqueado"] and "Pro bono" in r["erro"] and page.context.request.posts == []
+    assert r["bloqueado"] and "Outro Cliente" in r["erro"] and page.context.request.posts == []
 
 
 def test_cria_confirma_pela_api_e_completa_com_patch():
@@ -242,7 +251,7 @@ def test_escolher_cadastro_http_pela_flag(monkeypatch):
     assert escolher_cadastro() in ("api", "browser")
 
 
-@pytest.mark.parametrize("natureza,area", [("Tributário", 15), ("Reclamacao Trabalhista", 12), ("Civel", 6)])
+@pytest.mark.parametrize("natureza,area", [("Tributário", 15), ("Reclamacao Trabalhista", 12), ("Civel", 6), ("Ação Ordinária", 6), ("Procedimento Comum", 6)])
 def test_natureza_texto_livre_do_copilot(natureza, area):
     assert h.montar_campos({**DADOS, "natureza": natureza}, PAYLOAD, ROW_BQI)[1] == area
 
@@ -286,7 +295,7 @@ def test_api_nao_cria_contrario_cai_no_robo_sem_postar_form(sem_contrario):
 
 def test_contrato_bloqueado_nao_cria_contato_orfao(sem_contrario):
     client = Client([[]])
-    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), {**DADOS, "contrato_honorarios": "Hon - 0000080/001"},
+    r = h.cadastrar_processo_http(Page([ROW_OUTRO]), {**DADOS, "contrato_honorarios": "Hon - 0000080/001"},
                                   CadApi(client, Resolver()))
     assert r["bloqueado"] and getattr(client, "posts", []) == []
 

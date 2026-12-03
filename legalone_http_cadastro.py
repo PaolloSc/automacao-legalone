@@ -35,7 +35,8 @@ LOOKUP_CONTRATO = BASE + "/contratos/Negociacoes/LookupNegociacoesGrid"
 # Centro de custo (Areas[...].AreaId) acompanha a natureza (spike 23/10). A
 # natureza e texto livre do Copilot ("Tributário", "Reclamacao Trabalhista",
 # "Civel"), por isso casa por radical. Outra natureza = robo (nao adivinhar).
-AREA_POR_NATUREZA = {"tribut": 15, "trabalh": 12, "civ": 6}
+# "ordin"/"procedimento comum": o agente as vezes manda o tipo de acao no lugar da area; sao civeis.
+AREA_POR_NATUREZA = {"tribut": 15, "trabalh": 12, "civ": 6, "ordin": 6, "procedimento comum": 6}
 
 # Campos personalizados obrigatorios do tenant, "Sim" nos dois.
 CUSTOM_FIELDS_FORM = {
@@ -103,6 +104,8 @@ def escolher_contrato(rows: list[dict], contrato: str, cliente_id) -> dict:
     if not achados:
         raise CadastroBloqueado(f"Contrato de honorarios '{contrato}' nao encontrado no Legal One.")
     dono = [r for r in achados if str(r.get("ContratanteId")) == str(cliente_id)]
+    if not dono:  # 'Pro bono' e contrato coringa: vale para qualquer cliente (regra do usuario, 02/12/2026)
+        dono = [r for r in achados if _norm(r.get("ContratanteText")) == "pro bono"]
     if not dono:
         r = achados[0]
         raise CadastroBloqueado(
