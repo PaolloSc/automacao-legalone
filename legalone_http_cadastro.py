@@ -125,6 +125,8 @@ def montar_campos(dados: dict, payload: dict, contrato_row: dict) -> tuple[dict,
         raise ValueError("Cliente ou posicao do cliente nao resolvidos")
     if not con.get("contactId"):
         raise ValueError("Contrario principal nao resolvido")
+    if not payload.get("natureId"):  # sem ela o form so responde "Campo obrigatório."
+        raise ValueError(f"Natureza nao resolvida no Legal One: {dados.get('natureza')!r}")
     campos = {
         "NumeroCNJ": payload["identifierNumber"],
         "Cliente.EnvolvidoId": cli["contactId"], "Cliente.EnvolvidoText": dados.get("cliente", ""),

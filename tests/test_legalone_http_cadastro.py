@@ -361,3 +361,10 @@ def test_busca_por_palavras_porque_a_api_nao_ignora_pontuacao(sem_contrario):
     _, client, _ = _rodar([], {"contrario": "Claro S/A"})
     filtros = [p["$filter"] for p in client.buscas_contato]
     assert filtros == ["contains(name,'claro')"]
+
+
+def test_montar_campos_sem_natureza_resolvida_nao_posta():
+    import pytest
+    sem_natureza = {k: v for k, v in PAYLOAD.items() if k != "natureId"}
+    with pytest.raises(ValueError, match="Natureza"):
+        h.montar_campos(DADOS, sem_natureza, ROW_BQI)

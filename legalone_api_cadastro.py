@@ -31,6 +31,10 @@ STATIC_MAP: dict = {
     "result_type": {"acordao": 1, "sentenca": 4},
     "result": {"parcialmente procedente": 1},
     "result_reason": {},
+    # O Copilot as vezes manda o tipo de acao no lugar da natureza (02/12/2026).
+    # 2 = Cível (GET /LitigationNatures).
+    "natureza": {"acao ordinaria": 2, "ordinaria": 2, "procedimento comum": 2,
+                 "acao ordinaria procedimento comum": 2, "procedimento comum civel": 2},
 }
 
 # GET /customfieldsdefinitions (21/10/2026): unicos campos de lista com

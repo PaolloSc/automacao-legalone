@@ -203,3 +203,12 @@ def test_resolve_contact_id_masks_cpf():
     r = FieldResolver(client)
     r.resolve_contact_id("11122233344")
     assert client.params_calls[0]["$filter"] == "identificationNumber eq '111.222.333-44'"
+
+
+def test_tipo_de_acao_civel_no_campo_natureza_vira_civel():
+    # Copilot manda "Ação Ordinária" em natureza (02/12/2026): sem natureId o
+    # form da tela recusa com "Campo obrigatório".
+    from legalone_api_cadastro import STATIC_MAP
+    r = FieldResolver(FakeClient({"LitigationNatures": []}), STATIC_MAP)
+    for texto in ("Ação Ordinária", "Procedimento Comum", "Ação Ordinária (Procedimento Comum)"):
+        assert r.resolve_natureza(texto) == 2, texto
