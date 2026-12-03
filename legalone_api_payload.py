@@ -583,49 +583,137 @@ def build_appeal_payload(
     return payload
 
 
+# Campos de DECISOES que a API oficial nao grava (ou sem catalogo):
+# se qualquer um vier preenchido do Copilot, a operacao inteira vai pelo navegador (Regra 3).
+CAMPOS_DECISAO_SO_NAVEGADOR = (
+    "motivo_resultado",
+    "situacao_pedido",
+    "valor_total_deferido",
+    "valor_deferido_por_pedido",
+    "terceirizacao_1",
+    "terceirizacao_2",
+    "pejotizacao",
+    "motivo",
+    "custas",
+    "cobranca_honorarios_sucumbenciais",
+    "justificativa_nao_cobranca_honorarios_sucumbenciais",
+    "cobranca_honorarios_contratuais_exito",
+    "justificativa_nao_cobranca_honorarios_contratuais",
+    "houve_interposicao_recurso",
+    "parte_recorrente",
+)
+
+
+def _achatar_dados(dados: dict) -> dict:
+    """Mescla dados['outros_dados'] por baixo do nivel superior (formato Copilot)."""
+    dados = dados or {}
+    outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
+    return {
+        **{k: v for k, v in outros.items() if _tem_valor(v)},
+        **{k: v for k, v in dados.items() if _tem_valor(v)},
+    }
+
+
 def build_decision_payload(dados: dict, resolver) -> dict:
     """PATCH minimo pra registrar uma decisao num Lawsuit ja cadastrado.
-    'resultDate' e 'decisionDate' sao campos distintos no schema oficial
-    (resultDate generico vs. decisionDate = 'Data da sentenca') — nao
-    reusa build_lawsuit_payload porque so estes 3 campos mudam, sem tocar
-    no resto do processo."""
+    Aceita as chaves reais do Copilot (incluindo outros_dados): resultado,
+    data_resultado/data_julgamento, data_sentenca, valor_acordo_condenacao,
+    valor_honorarios, valor_custas, risco e fase."""
+    d = _achatar_dados(dados)
     payload: dict = {}
 
-    if dados.get("resultado") and hasattr(resolver, "resolve_result"):
-        result_id = resolver.resolve_result(dados["resultado"])
+    if d.get("tipo_resultado") and hasattr(resolver, "resolve_result_type"):
+        rt_id = resolver.resolve_result_type(d["tipo_resultado"])
+        if rt_id:
+            payload["resultType"] = {"id": rt_id}
+
+    if d.get("resultado") and hasattr(resolver, "resolve_result"):
+        result_id = resolver.resolve_result(d["resultado"])
         if result_id:
             payload["result"] = {"id": result_id}
 
-    result_date = _data_br_para_iso(dados.get("data_julgamento"))
+    result_date = _data_br_para_iso(d.get("data_resultado") or d.get("data_julgamento"))
     if result_date:
         payload["resultDate"] = result_date
 
-    decision_date = _data_br_para_iso(dados.get("data_sentenca"))
+    decision_date = _data_br_para_iso(d.get("data_sentenca"))
     if decision_date:
         payload["decisionDate"] = decision_date
+
+    for chave_br, chave_api in (
+        ("valor_acordo_condenacao", "amountOfSettlementOrJudgment"),
+        ("valor_honorarios", "amountOfLawyersFee"),
+        ("valor_custas", "costs"),
+    ):
+        val = parse_valor_brl(d.get(chave_br))
+        if val is not None:
+            payload[chave_api] = {"value": val}
+
+    if d.get("risco") and hasattr(resolver, "resolve_risk"):
+        risk_id = resolver.resolve_risk(d["risco"])
+        if risk_id:
+            payload["risk"] = {"id": risk_id}
+
+    if d.get("fase") and hasattr(resolver, "resolve_phase"):
+        phase_id = resolver.resolve_phase(d["fase"])
+        if phase_id:
+            payload["phaseId"] = phase_id
 
     return payload
 
 
+def cobertura_api_decisao(dados: dict, resolver) -> tuple[bool, list[str], dict]:
+    """Predicado de cobertura (Regra 1/3): True so se a API cobrir 100% dos
+    campos preenchidos na decisao e o payload nao ficar vazio."""
+    d = _achatar_dados(dados)
+    payload = build_decision_payload(d, resolver)
+    motivos: list[str] = []
+
+    for campo in CAMPOS_DECISAO_SO_NAVEGADOR:
+        if _tem_valor(d.get(campo)):
+            motivos.append(f"campo nao coberto pela API: {campo}")
+
+    for campo, chave_api in (
+        ("tipo_resultado", "resultType"),
+        ("resultado", "result"),
+        ("data_resultado", "resultDate"),
+        ("data_julgamento", "resultDate"),
+        ("data_sentenca", "decisionDate"),
+        ("valor_acordo_condenacao", "amountOfSettlementOrJudgment"),
+        ("valor_honorarios", "amountOfLawyersFee"),
+        ("valor_custas", "costs"),
+        ("risco", "risk"),
+        ("fase", "phaseId"),
+    ):
+        if _tem_valor(d.get(campo)) and chave_api not in payload:
+            motivos.append(f"nao resolvido para a API: {campo}")
+
+    if not payload:
+        motivos.append("payload de decisao vazio")
+
+    return (len(motivos) == 0), motivos, payload
+
+
 def build_archive_payload(dados: dict, resolver) -> dict:
     """PATCH minimo pra arquivar/dar baixa num Lawsuit ja cadastrado.
-    'closed' existe no schema mas a API rejeita ele em PATCH (confirmado
-    ao vivo: "A propriedade 'closed' nao deve ser informada para uma acao
-    de alteracao") e nao muda sozinho quando statusId vira "Arquivado" —
-    fica de fora do payload; o arquivamento e' feito so por statusId +
-    closingDate + closingReason."""
-    payload: dict = {}
+    Alinhado as chaves reais do Copilot (data_arquivamento, motivo_resultado/motivo,
+    resultado, data_resultado, data_sentenca, valores) mantendo compatibilidade com
+    status/data_encerramento/motivo_encerramento. 'closed' fica de fora (rejeitado em PATCH)."""
+    d = _achatar_dados(dados)
+    payload: dict = build_decision_payload(d, resolver)
 
-    if dados.get("status"):
-        status_id = resolver.resolve_status(dados["status"])
+    status_nome = d.get("status") or ("Arquivado" if d.get("data_arquivamento") else None)
+    if status_nome and hasattr(resolver, "resolve_status"):
+        status_id = resolver.resolve_status(status_nome)
         if status_id:
             payload["statusId"] = status_id
 
-    closing_date = _data_br_para_iso(dados.get("data_encerramento"))
+    closing_date = _data_br_para_iso(d.get("data_encerramento") or d.get("data_arquivamento"))
     if closing_date:
         payload["closingDate"] = closing_date
 
-    if dados.get("motivo_encerramento"):
-        payload["closingReason"] = dados["motivo_encerramento"]
+    motivo = d.get("motivo_encerramento") or d.get("motivo_resultado") or d.get("motivo")
+    if motivo:
+        payload["closingReason"] = motivo
 
     return payload

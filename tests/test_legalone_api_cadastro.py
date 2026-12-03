@@ -164,7 +164,7 @@ def test_atualizar_decisao_falha_http_retorna_erro():
         status=400,
     )
     cad = _make()
-    res = cad.atualizar_decisao(408, {"resultado": "Procedente"})
+    res = cad.atualizar_decisao(408, {"resultado": "Procedente", "data_julgamento": "17/09/2026"})
     assert res["sucesso"] is False
     assert "400" in str(res["erro"])
 
@@ -188,9 +188,19 @@ def test_arquivar_processo_falha_http_retorna_erro():
         status=400,
     )
     cad = _make()
-    res = cad.arquivar_processo(408, {"status": "Encerrado"})
+    res = cad.arquivar_processo(408, {"status": "Encerrado", "data_encerramento": "17/09/2026"})
     assert res["sucesso"] is False
     assert "400" in str(res["erro"])
+
+
+@responses.activate
+def test_patch_vazio_nunca_e_enviado_em_decisao_nem_arquivamento():
+    cad = _make()
+    r_dec = cad.atualizar_decisao(408, {"cnj": "0010307-23.2026.5.03.0089"})
+    r_arq = cad.arquivar_processo(408, {"cnj": "0010307-23.2026.5.03.0089"})
+    assert r_dec["sucesso"] is False and r_dec["estado"] == "NAO_SE_APLICA"
+    assert r_arq["sucesso"] is False and r_arq["estado"] == "NAO_SE_APLICA"
+    assert len(responses.calls) == 0
 
 
 BLOQUEIO_HONORARIO = (

@@ -20,17 +20,45 @@ logger = logging.getLogger("LEGALONE_API")
 #
 # "risk"/"result_type"/"result"/"result_reason" não têm NENHUM endpoint GET
 # na API (confirmado na spec oficial — sem path, sem schema) — só existem
-# aqui. Minerado em 16/09/2026 escaneando os Lawsuits reais do tenant via
-# GET /lawsuits?$select=risk,resultType,result,resultReason (398 processos
-# lidos). Amostra pequena e provavelmente incompleta — resultReason não
-# apareceu preenchido em nenhum processo, então não tem entrada nenhuma.
+# aqui. Re-minerado em produção (03/12/2026) escaneando 2.700 Lawsuits reais
+# via GET /Lawsuits?$select=id,risk,resultType,result,resultReason.
 STATIC_MAP: dict = {
     # chaves ja normalizadas (sem acento/pontuacao) — ver _normalize() em
     # legalone_field_resolver.py
-    "risk": {"alto": 1},
-    "result_type": {"acordao": 1, "sentenca": 4},
-    "result": {"parcialmente procedente": 1},
-    "result_reason": {},
+    "risk": {"alto": 1, "baixo": 2, "medio": 3},
+    "result_type": {"acordao": 1, "acordo": 2, "decisao": 3, "sentenca": 4, "extinto": 7},
+    "result": {
+        "exito parcial": 1,
+        "exito total": 2,
+        "perda": 3,
+        "acordo": 4,
+        "extinto": 5,
+        "reconhecimento da prescricao": 7,
+        "extincao por prescricao intercorrente": 10,
+        "sentenca homologatoria de acordo": 13,
+        "improcedencia": 15,
+        "perda parcial": 17,
+    },
+    "result_reason": {
+        "provas produzidas pela empresa": 1,
+        "acordo": 2,
+        "provas produzidas": 4,
+        "provas produzidas pelo reclamante": 5,
+        "ausencia de documentos": 12,
+        "ausencia de prova": 14,
+        "acordo firmado entre as partes": 17,
+        "extincao por prescricao intercorrente": 25,
+        "acordo firmado a pedido do cliente": 26,
+        "contumacia": 30,
+        "descumprimento contratual comprovado": 32,
+        "danos constatados": 33,
+        "perda": 37,
+        "ausencia de prova do vinculo": 42,
+        "ausencia do rcte na audiencia": 47,
+        "improcedencia do pedido da reclamante": 49,
+        "acordo a pedido do cliente": 53,
+        "precedente stf": 61,
+    },
     # O Copilot as vezes manda o tipo de acao no lugar da natureza (02/12/2026).
     # 2 = Cível (GET /LitigationNatures).
     "natureza": {"acao ordinaria": 2, "ordinaria": 2, "procedimento comum": 2,
@@ -172,31 +200,37 @@ class LegalOneApiCadastro:
         return {"sucesso": False, "erro": erro, "id": None, "payload": payload}
 
     def atualizar_decisao(self, lawsuit_id: int, dados: dict) -> dict:
-        """PATCH em Lawsuits/{id} pra registrar resultado/decisao — nao
-        cria nada novo, so' preenche os campos que ja existem no processo
-        (sem endpoint dedicado de Decisao — confirmado na spec oficial)."""
+        """PATCH em Lawsuits/{id} pra registrar resultado/decisao — nunca envia
+        PATCH vazio (retorna NAO_SE_APLICA para cair no navegador)."""
         payload = build_decision_payload(dados or {}, self.resolver)
+        if not payload:
+            logger.info("[API] Decisao processo %s sem campos cobertos — NAO_SE_APLICA", lawsuit_id)
+            return {"sucesso": False, "estado": "NAO_SE_APLICA",
+                    "erro": "Payload de decisao vazio (nenhum campo coberto pela API)", "payload": {}}
         status, body = self.client.patch_json(f"{LAWSUITS_PATH}/{lawsuit_id}", payload)
         if 200 <= status < 300:
             logger.info("[API] Decisao registrada no processo %s", lawsuit_id)
-            return {"sucesso": True, "erro": None, "payload": payload}
+            return {"sucesso": True, "estado": "OK", "erro": None, "payload": payload}
 
         erro = _erro_http(status, body)
         logger.error("[API] Falha ao registrar decisao no processo %s - %s", lawsuit_id, erro)
-        return {"sucesso": False, "erro": erro, "payload": payload}
+        return {"sucesso": False, "estado": "FALHOU_ANTES", "erro": erro, "payload": payload}
 
     def arquivar_processo(self, lawsuit_id: int, dados: dict) -> dict:
-        """PATCH em Lawsuits/{id} pra arquivar/dar baixa — idem, sem
-        endpoint dedicado de Arquivamento (confirmado na spec oficial)."""
+        """PATCH em Lawsuits/{id} pra arquivar/dar baixa — nunca envia PATCH vazio."""
         payload = build_archive_payload(dados or {}, self.resolver)
+        if not payload:
+            logger.info("[API] Arquivamento processo %s sem campos cobertos — NAO_SE_APLICA", lawsuit_id)
+            return {"sucesso": False, "estado": "NAO_SE_APLICA",
+                    "erro": "Payload de arquivamento vazio (nenhum campo coberto pela API)", "payload": {}}
         status, body = self.client.patch_json(f"{LAWSUITS_PATH}/{lawsuit_id}", payload)
         if 200 <= status < 300:
             logger.info("[API] Processo %s arquivado", lawsuit_id)
-            return {"sucesso": True, "erro": None, "payload": payload}
+            return {"sucesso": True, "estado": "OK", "erro": None, "payload": payload}
 
         erro = _erro_http(status, body)
         logger.error("[API] Falha ao arquivar processo %s - %s", lawsuit_id, erro)
-        return {"sucesso": False, "erro": erro, "payload": payload}
+        return {"sucesso": False, "estado": "FALHOU_ANTES", "erro": erro, "payload": payload}
 
     def criar_tarefa(self, lawsuit_id: int, tarefa: dict) -> dict:
         """Cria uma tarefa (TaskModel) e vincula ao processo via

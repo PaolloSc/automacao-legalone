@@ -963,6 +963,35 @@ class AutomacaoLegalOne:
                     return ResultadoCanal(estado=EstadoCanal.OK, canal="api", id=ra.get("id"), conferido_api=True)
                 return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="api", erro=ra.get("erro"))
 
+            def _canal_api_decisao(d):
+                if not api_client:
+                    return ResultadoCanal(estado=EstadoCanal.NAO_SE_APLICA, canal="api",
+                                          erro="API nao configurada")
+                from legalone_api_payload import cobertura_api_decisao
+                from legalone_http_cadastro import buscar_processo
+                cad_dec = self._get_cad_api()
+                cobre, motivos, _ = cobertura_api_decisao(d, cad_dec.resolver)
+                if not cobre:
+                    return ResultadoCanal(estado=EstadoCanal.NAO_SE_APLICA, canal="api",
+                                          erro="; ".join(motivos))
+                try:
+                    proc = buscar_processo(api_client, d.get("cnj"))
+                except Exception as e_b:
+                    return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="api", erro=str(e_b))
+                if not proc.get("id"):
+                    return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="api",
+                                          erro="Processo nao encontrado na API para registrar decisao")
+                ra = cad_dec.atualizar_decisao(proc["id"], d)
+                if ra["sucesso"]:
+                    conf = conferir_pos_escrita_api(api_client, "DECISAO", d)
+                    return ResultadoCanal(
+                        estado=EstadoCanal.OK, canal="api", id=proc["id"],
+                        pasta=proc.get("folder"), avisos=conf.get("avisos") or [],
+                        conferido_api=bool(conf.get("conferido")),
+                    )
+                est = EstadoCanal(ra.get("estado") or "FALHOU_ANTES")
+                return ResultadoCanal(estado=est, canal="api", erro=ra.get("erro"))
+
             def _canal_navegador(d):
                 ok_nav = bool(self.legalone.cadastrar_processo(d))
                 if ok_nav:
@@ -975,6 +1004,8 @@ class AutomacaoLegalOne:
                 cadeia.append(("http", _canal_http))
             elif modo_cadastro == "api":
                 cadeia.append(("api", _canal_api))
+            elif tipo_tarefa == "DECISAO" and api_client is not None:
+                cadeia.append(("api", _canal_api_decisao))
             cadeia.append(("navegador", _canal_navegador))
 
             res_canal = executar_operacao(tipo_tarefa, dados_processo, canais=cadeia, client=api_client)

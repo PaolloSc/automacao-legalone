@@ -137,7 +137,7 @@ Pendente, na ordem da seção "Implementação proposta":
 - [x] Estados por canal (`OK`/`NAO_SE_APLICA`/`FALHOU_ANTES`/`INCERTO`/`BLOQUEADO`) e **reconciliação do
       `INCERTO`** (`legalone_canais.py` + `legalone_http_cadastro.py` + `automacao_legalone_completa.py`).
 - [x] Conferência pela API também nas operações feitas pelo navegador (`conferir_pos_escrita_api`).
-- [ ] Payloads de decisão/arquivamento alinhados às chaves do Copilot (hoje gravariam PATCH vazio).
+- [x] Payloads de decisão/arquivamento alinhados às chaves do Copilot (`build_decision_payload`, `cobertura_api_decisao`, `build_archive_payload` + guarda anti-PATCH vazio em `legalone_api_cadastro.py`).
 - [ ] Spike do form interno em **alteração** (decisão/arquivamento com Encerrado) e **novo recurso**.
 - [ ] Vigia diário da tela (abre o create sem salvar, confere campos e lookups, avisa no Teams).
 - [ ] Mapear a chamada da tela nova (`firm.legalone.com.br`) como plano B se a clássica for desligada.

@@ -389,6 +389,66 @@ def test_build_archive_payload_omits_status_when_not_found():
     assert "closed" not in payload
 
 
+def test_build_decision_payload_chaves_reais_copilot_e_outros_dados():
+    from legalone_api_payload import cobertura_api_decisao
+
+    dados = {
+        "cnj": "0010307-23.2026.5.03.0089",
+        "outros_dados": {
+            "resultado": "Procedente",
+            "data_resultado": "20/11/2026",
+            "data_sentenca": "18/11/2026",
+            "valor_acordo_condenacao": "R$ 15.000,50",
+            "valor_honorarios": "R$ 1.500,00",
+            "valor_custas": "R$ 300,00",
+        },
+    }
+    cobre, motivos, payload = cobertura_api_decisao(dados, FakeResolver())
+    assert cobre is True and motivos == []
+    assert payload == {
+        "result": {"id": 7},
+        "resultDate": "2026-11-20T00:00:00Z",
+        "decisionDate": "2026-11-18T00:00:00Z",
+        "amountOfSettlementOrJudgment": {"value": 15000.5},
+        "amountOfLawyersFee": {"value": 1500.0},
+        "costs": {"value": 300.0},
+    }
+
+
+def test_cobertura_api_decisao_rejeita_campo_nao_coberto_ou_payload_vazio():
+    from legalone_api_payload import cobertura_api_decisao
+
+    cobre, motivos, _ = cobertura_api_decisao(
+        {"resultado": "Procedente", "motivo_resultado": "Prescricao bienal"}, FakeResolver()
+    )
+    assert cobre is False and any("motivo_resultado" in m for m in motivos)
+
+    cobre_vazio, motivos_vazio, payload_vazio = cobertura_api_decisao({"cnj": "X"}, FakeResolver())
+    assert cobre_vazio is False and payload_vazio == {} and any("vazio" in m for m in motivos_vazio)
+
+
+def test_build_archive_payload_chaves_reais_copilot():
+    class ResolverComArquivado(FakeResolver):
+        def resolve_status(self, nome):
+            return 9 if nome == "Arquivado" else super().resolve_status(nome)
+
+    dados = {
+        "outros_dados": {
+            "data_arquivamento": "25/11/2026",
+            "motivo_resultado": "Transito em julgado",
+            "resultado": "Procedente",
+            "data_resultado": "10/11/2026",
+        }
+    }
+    payload = build_archive_payload(dados, ResolverComArquivado())
+    assert payload["statusId"] == 9
+    assert payload["closingDate"] == "2026-11-25T00:00:00Z"
+    assert payload["closingReason"] == "Transito em julgado"
+    assert payload["result"] == {"id": 7}
+    assert payload["resultDate"] == "2026-11-10T00:00:00Z"
+    assert "closed" not in payload
+
+
 def test_build_appeal_payload_links_to_related_lawsuit():
     """Appeal reusa quase todo o payload do Lawsuit, mas NAO tem
     originOfficeId (confirmado ao vivo: 'The property originOfficeId
