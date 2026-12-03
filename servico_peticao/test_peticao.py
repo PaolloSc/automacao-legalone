@@ -143,3 +143,23 @@ def test_titulo_dos_pedidos_colado_no_texto():
     r = peticao.trechos(*peticao.paginas_do_arquivo(pdf([["FULANA DE TAL, CPF 111.444.777-35"]] + meio + pedidos)))
     assert not r["aviso"] and "18DOS PEDIDOSDiante" in r["texto"] and "R$ 203.000,00" in r["texto"]
     assert peticao._inicio_dos_pedidos("Por todo o exposto, requer") == 0
+
+
+def test_travas_da_pagina_aberta(monkeypatch):
+    from fastapi.testclient import TestClient
+    cli = TestClient(peticao.app)
+    pequeno = pdf([["Reclamacao trabalhista " * 8] * 20] * 2)
+    monkeypatch.setattr(peticao, "_envios", [])
+    monkeypatch.setattr(peticao, "_textos", {})
+    monkeypatch.setattr(peticao, "MAX_ENVIOS_POR_MIN", 3)
+    assert [cli.post("/enviar", content=pequeno).status_code for _ in range(4)] == [200, 200, 200, 429]
+    monkeypatch.setattr(peticao, "_envios", [])
+    monkeypatch.setattr(peticao, "MAX_GUARDADOS", 3)  # ja ha 3 guardadas
+    assert cli.post("/enviar", content=pequeno).status_code == 429
+    monkeypatch.setattr(peticao, "_textos", {})
+    peticao._ocupado.acquire()  # outra leitura em andamento
+    try:
+        assert cli.post("/enviar", content=pequeno).status_code == 429
+    finally:
+        peticao._ocupado.release()
+    assert cli.post("/enviar", content=pequeno, headers={"Content-Length": str(10**9)}).status_code in (413, 400)

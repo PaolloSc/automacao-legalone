@@ -7,7 +7,7 @@ qualificação das partes) e do fim (pedidos, valor da causa): este serviço dev
 só essas partes, em texto, e diz o que foi omitido.
 
 Roda na VM atrás do Caddy (/peticao). O arquivo não é guardado; o texto fica 2 h na memória.
-  GET/POST /enviar          página do advogado (senha no Caddy) -> código de 6 caracteres
+  GET/POST /enviar          página do advogado (sem senha, com travas de uso) -> código de 6 caracteres
   GET /v1/trechos/{codigo}  ferramenta do Copilot (X-API-Key) -> {texto, paginas_total, cortado, aviso}
   GET /health, /connector.json (Swagger 2.0 para o conector do Power Apps)
 """
@@ -18,6 +18,7 @@ import io
 import os
 import re
 import secrets
+import threading
 import time
 import zipfile
 from urllib.parse import unquote, urlparse
@@ -144,13 +145,17 @@ def _cortar(partes: list[str], unidade: str) -> dict:
 
 # ----------------------------------------------------------------- API
 # Inicial de 80 paginas do PJe passa de 15 MB: o Copilot nao aceita o anexo e o
-# conector so leva ~3,7 MB. Entao o advogado envia o arquivo nesta pagina (senha
-# no Caddy), recebe um codigo e digita no Copilot; a ferramenta busca o texto pelo codigo.
+# conector so leva ~3,7 MB. Entao o advogado envia o arquivo nesta pagina (aberta, com
+# travas contra abuso), recebe um codigo e digita no Copilot; a ferramenta busca o texto pelo codigo.
 app = FastAPI(title="Trechos da petição", docs_url=None, redoc_url=None, openapi_url=None)
 BASE = os.environ.get("PETICAO_BASE_URL", "").rstrip("/")
 GUARDA = 2 * 3600  # o texto fica so na memoria, 2 horas
 _LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem 0/O, 1/I
 _textos: dict[str, tuple[float, dict]] = {}
+MAX_GUARDADOS = 20      # petições na memoria ao mesmo tempo
+MAX_ENVIOS_POR_MIN = 5  # no total, nao por pessoa (escritorio pequeno)
+_envios: list[float] = []
+_ocupado = threading.Lock()
 
 
 def exigir_chave(k):
@@ -188,7 +193,22 @@ def _ler(conteudo: bytes, nome: str) -> dict:
 
 @app.post("/enviar")
 async def enviar(request: Request, x_nome_arquivo: str = Header("")):
-    r = await run_in_threadpool(_ler, await request.body(), unquote(x_nome_arquivo))
+    # Pagina aberta (sem senha): as travas protegem a VM, que divide memoria com outros servicos.
+    agora = time.time()
+    _envios[:] = [t for t in _envios if t > agora - 60]
+    if len(_envios) >= MAX_ENVIOS_POR_MIN:
+        raise HTTPException(429, "muitos envios agora: espere 1 minuto e tente de novo")
+    if sum(1 for ate, _ in _textos.values() if ate > agora) >= MAX_GUARDADOS:
+        raise HTTPException(429, "servico cheio: espere alguns minutos e tente de novo")
+    if int(request.headers.get("content-length") or 0) > MAX_ARQUIVO:
+        raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
+    if not _ocupado.acquire(blocking=False):  # um arquivo por vez: 43 MB usam ~150 MB de memoria
+        raise HTTPException(429, "outra petição está sendo lida: tente de novo em alguns segundos")
+    try:
+        _envios.append(agora)
+        r = await run_in_threadpool(_ler, await request.body(), unquote(x_nome_arquivo))
+    finally:
+        _ocupado.release()
     codigo = _guardar(r) if r["texto"] else None
     return {"codigo": codigo, "paginas_total": r["paginas_total"], "aviso": r["aviso"]}
 
