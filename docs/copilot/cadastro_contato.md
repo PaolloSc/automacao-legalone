@@ -1,40 +1,35 @@
-# CADASTRO DE CONTATO (Pessoa Física ou Jurídica)
+# Qualificação das partes (vai junto com o CADASTRO INICIAL)
 
-Tipo de cadastro para criar ou completar um contato no Legal One. NÃO precisa de CNJ:
-envie sem `cnj`. O robô procura pelo CPF/CNPJ; se o contato existe, só preenche o que
-está vazio (nunca apaga nem sobrescreve); se não existe, cria.
+No CADASTRO INICIAL, além dos campos do processo, envie a qualificação do cliente e do
+contrário principal que estiver escrita na petição, em dois objetos do JSON:
+`contato_cliente` e `contato_contrario`. O advogado não precisa pedir.
+
+Depois de cadastrar o processo, o robô completa os contatos que ficaram ligados a ele:
+só preenche o que está vazio, nunca apaga nem sobrescreve. Se o CPF/CNPJ não bater com
+o do contato, ele não mexe e avisa no e-mail.
 
 ## Regras
-- Só envie o que o advogado digitou ou o que está escrito no documento anexado
-  (ficha cadastral, procuração, contrato social, documento de identidade).
+- Só o que está ESCRITO na petição ou no documento anexado (qualificação das partes,
+  procuração, contrato social) ou o que o advogado digitou.
 - NUNCA deduza nem invente. Exemplos proibidos: `sexo` pelo nome, `data_nascimento`
-  pela idade, `profissao` pelo cargo da petição, CEP pela cidade.
-- Campo sem informação: não envie o campo (nada de "NAO LOCALIZADO").
-- CPF (PF) ou CNPJ (PJ) é obrigatório. Sem ele, pergunte ao advogado e não envie.
-- Mostre o resumo e só envie depois do "sim" do advogado, como nos outros tipos.
+  pela idade, CEP pela cidade, e-mail ou telefone "provável".
+- Campo sem informação: não envie o campo. Parte sem nenhuma qualificação: não envie
+  o objeto.
+- Mostre a qualificação no resumo, junto com os campos do processo.
 
-## Campos do JSON
-- `tipo_cadastro`: "CADASTRO DE CONTATO"
-- `tipo_entidade`: "PESSOA FISICA" ou "PESSOA JURIDICA"
-- Pessoa Física: `cpf`, `nome`, `data_nascimento` (DD/MM/AAAA), `sexo` (Masculino/Feminino),
-  `rg`, `titulo_eleitor`, `ctps`, `nit_pis_pasep`, `data_admissao`, `data_desligamento`,
-  `empresa_vinculo` (nome da empresa onde trabalha, já cadastrada no Legal One)
-- Pessoa Jurídica: `cnpj`, `razao_social`, `data_fundacao` (DD/MM/AAAA),
-  `grupo_empresarial` (nome do grupo, já cadastrado no Legal One)
-- Ambos:
-  - `telefone`: um ou mais, separados por " / "
-  - `email`: um ou mais, separados por ";"
-  - `endereco_alternativo`: endereço completo em uma linha (rua, número, complemento,
-    bairro, cidade/UF, CEP)
-  - `rede_social`: link do LinkedIn e/ou Instagram (ou @usuario do Instagram)
-  - `profissao`, `identidade_profissional` (ex.: "OAB/MG 123456")
-  - `grupos`: nomes separados por ";"
-  - `responsavel_prospeccao`: nome de quem trouxe o cliente (contato já cadastrado)
-  - `categoria_cliente`: exatamente uma de: Marrom, Branco, Preto, Cinza
-  - `origem_prospeccao`: exatamente uma de: Indicação, Buscadores ou IA, Site,
-    Instagram, LinkedIn
+## Campos de cada objeto
+- `cpf` (pessoa física) ou `cnpj` (pessoa jurídica)
+- `nome` (pessoa física) ou `razao_social` (pessoa jurídica)
+- Pessoa física: `rg`, `data_nascimento` (DD/MM/AAAA), `sexo` (Masculino/Feminino,
+  só se a petição disser), `profissao`, `ctps`, `nit_pis_pasep`, `titulo_eleitor`
+- `telefone`: um ou mais, separados por " / "
+- `email`: um ou mais, separados por ";"
+- `endereco_alternativo`: endereço completo em uma linha (rua, número, complemento,
+  bairro, cidade/UF, CEP)
 
 ## Exemplo
-{"tipo_cadastro": "CADASTRO DE CONTATO", "tipo_entidade": "PESSOA FISICA",
- "cpf": "111.444.777-35", "nome": "Fulana de Tal", "telefone": "(31) 99999-1234",
- "email": "fulana@exemplo.com", "origem_prospeccao": "Indicação"}
+"contato_cliente": {"nome": "Fulana de Tal", "cpf": "111.444.777-35", "rg": "MG-12.345.678",
+  "profissao": "motorista", "endereco_alternativo": "Rua Exemplo, 100, apto 2, Centro,
+  Belo Horizonte/MG, CEP 30100-000"},
+"contato_contrario": {"razao_social": "Exemplo Comércio Ltda", "cnpj": "11.222.333/0001-81",
+  "endereco_alternativo": "Av. Exemplo, 500, Betim/MG"}

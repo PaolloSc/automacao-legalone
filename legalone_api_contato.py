@@ -266,15 +266,19 @@ def _patch_conferido(client, recurso: str, antes: dict, patch: dict) -> tuple[li
 
 
 def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dict] | None = None,
-                      ignorar_aviso_campos_http: bool = False) -> dict:
+                      ignorar_aviso_campos_http: bool = False, contato_id: int | None = None) -> dict:
     """Completa ou cria o contato do Forms PF/PJ.
 
     Retorna {sucesso, id, criado, gravados: [...], avisos: [...], erro}. sucesso=False so
     quando nada foi feito (documento invalido, API fora, criacao recusada).
     """
-    tipo = str(dados.get("tipo_entidade") or "").upper()
+    tipo = _normalize(dados.get("tipo_entidade")).upper()
+    if contato_id and tipo not in RECURSO:  # parte do processo: o documento diz o tipo
+        tipo = "PESSOA JURIDICA" if len(re.sub(r"\D", "", str(dados.get("cnpj") or ""))) == 14 else "PESSOA FISICA"
     recurso = RECURSO.get(tipo)
     doc = re.sub(r"\D", "", str(dados.get("cpf") if tipo == "PESSOA FISICA" else dados.get("cnpj") or ""))
+    if contato_id:
+        return _completar_parte(client, dados, extrair_endereco, ignorar_aviso_campos_http, contato_id, tipo, doc)
     if not recurso or len(doc) != (11 if tipo == "PESSOA FISICA" else 14):
         return {"sucesso": False, "erro": f"{tipo or 'Tipo'} sem CPF/CNPJ valido no Copilot: {doc!r}"}
     mascarado = _mascarar_documento(doc)
@@ -297,6 +301,41 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
     except RuntimeError as e:
         return {"sucesso": False, "erro": str(e)}
 
+    return _completar(client, dados, extrair_endereco, ignorar_aviso_campos_http,
+                      tipo, recurso, contato, criado, gravados, avisos)
+
+
+def _completar_parte(client, dados, extrair_endereco, ignorar_aviso_campos_http, contato_id, tipo, doc) -> dict:
+    """Contato ja ligado ao processo: le pelo id (nunca procura por CPF nem cria,
+    para nao duplicar). Documento diferente do contato = pessoa errada: nao mexe."""
+    recurso = RECURSO[tipo]
+    try:
+        contato = _ler(client, recurso, contato_id)
+    except RuntimeError:
+        outro = RECURSO["PESSOA JURIDICA" if tipo == "PESSOA FISICA" else "PESSOA FISICA"]
+        try:
+            contato, recurso = _ler(client, outro, contato_id), outro
+            tipo = next(t for t, r in RECURSO.items() if r == outro)
+        except RuntimeError as e:
+            return {"sucesso": False, "erro": str(e)}
+    atual = re.sub(r"\D", "", contato.get("identificationNumber") or "")
+    if doc and atual and atual != doc:
+        return {"sucesso": False, "erro": f"CPF/CNPJ da peticao ({_mascarar_documento(doc)}) difere do contato "
+                                          f"{contato_id} ({contato['identificationNumber']}): pode ser outra pessoa, nada gravado"}
+    gravados, avisos = [], []
+    if doc and not atual and len(doc) == (11 if tipo == "PESSOA FISICA" else 14):
+        ok, avisos_patch = _patch_conferido(client, recurso, contato, {"identificationNumber": _mascarar_documento(doc)})
+        avisos += avisos_patch
+        if ok:
+            gravados.append(f"CPF/CNPJ {_mascarar_documento(doc)}")
+            contato = _ler(client, recurso, contato_id)
+    return _completar(client, dados, extrair_endereco, ignorar_aviso_campos_http,
+                      tipo, recurso, contato, False, gravados, avisos)
+
+
+def _completar(client, dados, extrair_endereco, ignorar_aviso_campos_http,
+               tipo, recurso, contato, criado, gravados, avisos) -> dict:
+    simples = campos_simples(tipo, dados)
     cid = contato["id"]
     if not criado:
         vazios = {k: v for k, v in simples.items() if not contato.get(k)}
@@ -382,4 +421,39 @@ def atualizar_contato(client, dados: dict, extrair_endereco: Callable[[str], dic
     for a in avisos:
         logger.warning("[CONTATO] %s", a)
     logger.info("[CONTATO] %s %s: %s", recurso, cid, "; ".join(gravados) or "nada novo")
-    return {"sucesso": True, "id": cid, "criado": criado, "gravados": gravados, "avisos": avisos, "erro": None}
+    return {"sucesso": True, "id": cid, "criado": criado, "gravados": gravados, "avisos": avisos, "erro": None,
+            "tipo": tipo}
+
+
+PARTES = (("contato_cliente", "Customer", "cliente"), ("contato_contrario", "OtherParty", "contrario"))
+
+
+def completar_partes(client, lawsuit_id, dados: dict, extrair_endereco=None, completar_tela=None) -> list[str]:
+    """Qualificacao das partes que o Copilot tirou da peticao (contato_cliente /
+    contato_contrario) completa os contatos principais JA LIGADOS ao processo,
+    depois do cadastro. Completa sem apagar; devolve linhas para o e-mail.
+    completar_tela(tipo, id, dados) -> {gravados, avisos}: campos so de tela."""
+    outros = dados.get("outros_dados") if isinstance(dados.get("outros_dados"), dict) else {}
+    pendentes = [(dados.get(k) or outros.get(k), t, r) for k, t, r in PARTES
+                 if isinstance(dados.get(k) or outros.get(k), dict)]
+    if not pendentes:
+        return []
+    participantes = (client.get_json(f"Lawsuits/{lawsuit_id}/participants") or {}).get("value") or []
+    linhas = []
+    for qualif, tipo_part, rotulo in pendentes:
+        cid = next((p.get("contactId") for p in participantes
+                    if p.get("type") == tipo_part and p.get("isMainParticipant")), None)
+        if not cid:
+            linhas.append(f"Contato do {rotulo}: nao achei o {rotulo} principal no processo, qualificacao nao gravada")
+            continue
+        r = atualizar_contato(client, qualif, extrair_endereco, bool(completar_tela), contato_id=cid)
+        if not r["sucesso"]:
+            linhas.append(f"Contato do {rotulo}: {r['erro']}")
+            continue
+        if completar_tela and any(str(qualif.get(k) or "").strip() for k in CAMPOS_SO_TELA):
+            rt = completar_tela(r["tipo"], cid, qualif) or {}
+            r["gravados"] += rt.get("gravados") or []
+            r["avisos"] += rt.get("avisos") or []
+        linhas += [f"Contato do {rotulo}: gravado {g}" for g in r["gravados"]]
+        linhas += [f"Contato do {rotulo}: {a}" for a in r["avisos"]]
+    return linhas

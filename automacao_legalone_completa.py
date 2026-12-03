@@ -1028,6 +1028,7 @@ class AutomacaoLegalOne:
                     dados_processo["legalone_api_id"] = res_canal.id
                     dados_processo["numero_pasta"] = res_canal.pasta or dados_processo.get("numero_pasta")
                     self.legalone._ja_cadastrado_nada_a_fazer = False
+                    self._completar_partes(res_canal.id, dados_processo, api_client)
                 elif api_client and not getattr(self.legalone, '_ja_cadastrado_nada_a_fazer', False):
                     conf = conferir_pos_escrita_api(api_client, tipo_tarefa, dados_processo)
                     if conf.get("id") and not dados_processo.get("legalone_api_id"):
@@ -1110,6 +1111,28 @@ class AutomacaoLegalOne:
                     'traceback': traceback.format_exc(),
                 },
             )
+
+    def _completar_partes(self, lawsuit_id, dados_processo, api_client=None) -> None:
+        """Qualificacao das partes que veio com o cadastro do processo completa os
+        contatos de cliente e contrario. Falha aqui nunca desfaz o cadastro: vira linha no e-mail."""
+        from legalone_api_contato import completar_partes, extrair_endereco_brain
+        from legalone_http_contato import completar_contato_http
+
+        def tela(tipo, cid, d):
+            if not self.legalone.garantir_sessao_ativa():
+                return {"avisos": ["Sessao headless indisponivel: profissao/grupos nao gravados"]}
+            return completar_contato_http(self.legalone.page, tipo, cid, d)
+
+        try:
+            linhas = completar_partes(api_client or self._get_cad_api().client, lawsuit_id, dados_processo,
+                                      extrair_endereco_brain(self.brain) if getattr(self, 'brain', None) else None,
+                                      tela)
+        except Exception as e:
+            logger.exception("[CONTATO] Falha ao completar as partes do processo %s", lawsuit_id)
+            linhas = [f"Contatos das partes nao completados: {type(e).__name__}: {e}"]
+        for linha in linhas:
+            logger.info("[CONTATO] %s", linha)
+            dados_processo.setdefault('_qa_warnings', []).append(linha)
 
     def _processar_contato(self, email_data, dados):
         """Etapa 'editar contatos' (Forms PF/PJ): API oficial + form interno para campos so-tela."""
