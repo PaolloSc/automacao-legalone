@@ -925,57 +925,89 @@ class AutomacaoLegalOne:
                     logger.info("[ERRO] Cancelado pelo usuário")
                     return
 
-            # Cadastra
+            # Cadastra via cadeia de canais (docs/DECISAO_ARQUITETURA_HIBRIDA.md)
             logger.info("\n[INICIO] Cadastrando no LegalOne...")
-            
-            # ATENÇÃO: Método agora é síncrono para manter navegador aberto!
-            # Antes: sucesso = asyncio.run(self.legalone.cadastrar_processo(dados_processo))
-            sucesso = False
-            # A API so sabe criar processo. Decisao/recurso/arquivamento sao
-            # operacoes sobre processo existente: por aqui virariam cadastro
-            # novo, ignorando o tipo que o Forms informou.
+            from legalone_canais import EstadoCanal, ResultadoCanal, conferir_pos_escrita_api, executar_operacao
+
             modo_cadastro = (escolher_cadastro()
                              if tipo_tarefa in ("GENERICO", "CADASTRO_INICIAL") else "browser")
-            # A API oficial nao cria processo neste tenant (contrato de honorario
-            # obrigatorio sem campo no LawsuitModel): o form interno da tela cria.
-            if modo_cadastro == "http" and self.legalone.garantir_sessao_ativa():
-                from legalone_http_cadastro import cadastrar_processo_http
-                resultado_http = cadastrar_processo_http(
-                    self.legalone.page, dados_processo, self._get_cad_api())
-                if resultado_http["sucesso"]:
-                    logger.info("[HTTP] Cadastro OK id=%s", resultado_http["id"])
-                    dados_processo["legalone_api_id"] = resultado_http["id"]
-                    dados_processo["numero_pasta"] = resultado_http.get("pasta") or dados_processo.get("numero_pasta")
-                    # O robo nao rodou: nao herdar "ja cadastrado" do processo anterior.
-                    self.legalone._ja_cadastrado_nada_a_fazer = False
-                    if resultado_http.get("aviso"):
-                        dados_processo.setdefault('_qa_warnings', []).append(resultado_http["aviso"])
-                    sucesso = True
-                elif resultado_http.get("bloqueado"):
-                    self.stats['erros'] += 1
-                    logger.error(f"\n[ERRO] {resultado_http['erro']}")
-                    self.salvar_log_erro(email_data, {
-                        **dados_processo, 'motivo_falha_legalone': resultado_http["erro"]})
-                    return
-                else:
-                    logger.error("[HTTP] Cadastro falhou: %s - fazendo fallback para navegador.",
-                                 resultado_http["erro"])
-            if modo_cadastro == "api":
-                resultado_api = self._get_cad_api().cadastrar_processo(dados_processo)
-                if resultado_api["sucesso"]:
-                    logger.info("[API] Cadastro OK id=%s", resultado_api["id"])
-                    dados_processo["legalone_api_id"] = resultado_api["id"]
-                    sucesso = True
-                else:
-                    logger.error(
-                        "[API] Cadastro falhou: %s - fazendo fallback para navegador.",
-                        resultado_api["erro"],
-                    )
+            cad_api = self._get_cad_api() if modo_cadastro in ("http", "api") else None
+            api_client = cad_api.client if (cad_api and getattr(cad_api.client, "configured", False)) else None
+            if api_client is None:
+                try:
+                    _c = self._get_cad_api().client
+                    if getattr(_c, "configured", False):
+                        api_client = _c
+                except Exception:
+                    api_client = None
 
-            if not sucesso:
-                sucesso = self.legalone.cadastrar_processo(dados_processo)
+            def _canal_http(d):
+                if not self.legalone.garantir_sessao_ativa():
+                    return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="http",
+                                          erro="Sessao headless indisponivel")
+                from legalone_http_cadastro import cadastrar_processo_http
+                rh = cadastrar_processo_http(self.legalone.page, d, self._get_cad_api())
+                est = EstadoCanal(rh.get("estado") or (
+                    "OK" if rh["sucesso"] else ("BLOQUEADO" if rh.get("bloqueado") else "FALHOU_ANTES")
+                ))
+                avisos = [rh["aviso"]] if rh.get("aviso") else []
+                return ResultadoCanal(
+                    estado=est, canal="http", id=rh.get("id"), pasta=rh.get("pasta"),
+                    erro=rh.get("erro"), avisos=avisos, payload=rh.get("payload"),
+                    conferido_api=(est == EstadoCanal.OK),
+                )
+
+            def _canal_api(d):
+                ra = self._get_cad_api().cadastrar_processo(d)
+                if ra["sucesso"]:
+                    return ResultadoCanal(estado=EstadoCanal.OK, canal="api", id=ra.get("id"), conferido_api=True)
+                return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="api", erro=ra.get("erro"))
+
+            def _canal_navegador(d):
+                ok_nav = bool(self.legalone.cadastrar_processo(d))
+                if ok_nav:
+                    return ResultadoCanal(estado=EstadoCanal.OK, canal="navegador")
+                return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="navegador",
+                                      erro=getattr(self.legalone, "last_error_reason", None))
+
+            cadeia = []
+            if modo_cadastro == "http":
+                cadeia.append(("http", _canal_http))
+            elif modo_cadastro == "api":
+                cadeia.append(("api", _canal_api))
+            cadeia.append(("navegador", _canal_navegador))
+
+            res_canal = executar_operacao(tipo_tarefa, dados_processo, canais=cadeia, client=api_client)
+            sucesso = res_canal.estado == EstadoCanal.OK
+
+            if res_canal.estado in (EstadoCanal.BLOQUEADO, EstadoCanal.INCERTO):
+                self.stats['erros'] += 1
+                logger.error(f"\n[ERRO] [{res_canal.estado.value}] {res_canal.erro}")
+                email_data['_erro'] = str(res_canal.erro or res_canal.estado.value)[:300]
+                if res_canal.estado == EstadoCanal.BLOQUEADO:
+                    email_data['_definitivo'] = True
+                self.salvar_log_erro(email_data, {
+                    **dados_processo, 'motivo_falha_legalone': res_canal.erro})
+                return
 
             if sucesso:
+                if res_canal.canal in ("http", "api"):
+                    logger.info("[%s] Cadastro OK id=%s%s", res_canal.canal.upper(), res_canal.id,
+                                " (reconciliado)" if res_canal.reconciliado else "")
+                    dados_processo["legalone_api_id"] = res_canal.id
+                    dados_processo["numero_pasta"] = res_canal.pasta or dados_processo.get("numero_pasta")
+                    self.legalone._ja_cadastrado_nada_a_fazer = False
+                elif api_client and not getattr(self.legalone, '_ja_cadastrado_nada_a_fazer', False):
+                    conf = conferir_pos_escrita_api(api_client, tipo_tarefa, dados_processo)
+                    if conf.get("id") and not dados_processo.get("legalone_api_id"):
+                        dados_processo["legalone_api_id"] = conf["id"]
+                    if conf.get("pasta") and not dados_processo.get("numero_pasta"):
+                        dados_processo["numero_pasta"] = conf["pasta"]
+                    for av in conf.get("avisos") or []:
+                        logger.warning("[CONFERENCIA-API] %s", av)
+                        dados_processo.setdefault('_qa_warnings', []).append(av)
+                for av in res_canal.avisos:
+                    dados_processo.setdefault('_qa_warnings', []).append(av)
                 # Ciclo ok sem cadastro novo: o processo ja existia e nada foi mexido.
                 # Nao conta como cadastrado nem diz que cadastrou — log honesto.
                 pasta_existente = (

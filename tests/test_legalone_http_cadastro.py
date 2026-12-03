@@ -196,7 +196,7 @@ def test_contrato_de_outro_cliente_bloqueia_sem_postar():
 def test_cria_confirma_pela_api_e_completa_com_patch():
     page, client = Page([ROW_BQI]), Client([[], [{"id": 9141, "folder": "Proc - 0007438"}]])
     r = h.cadastrar_processo_http(page, DADOS, CadApi(client))
-    assert r == {"sucesso": True, "id": 9141, "erro": None, "pasta": "Proc - 0007438"}
+    assert r == {"sucesso": True, "estado": "OK", "id": 9141, "erro": None, "pasta": "Proc - 0007438"}
     assert client.patches == [
         ("Lawsuits/9141", {"title": "[TESTE] x", "actionTypeId": 15}),
         ("Lawsuits/9141", {"MonetaryAmountType": "Determined", "monetaryAmount": {"value": 10.0}}),
@@ -227,7 +227,25 @@ def test_sem_leitura_pela_api_avisa_que_nao_conferiu():
 def test_resposta_200_sem_processo_criado_e_falha():
     html = '<div class="validation-summary-errors"><ul><li>Pasta duplicada</li></ul></div>'
     r = h.cadastrar_processo_http(Page([ROW_BQI], html), DADOS, CadApi(Client([[], []])))
-    assert not r["sucesso"] and "Pasta duplicada" in r["erro"]
+    assert not r["sucesso"] and r["estado"] == "FALHOU_ANTES" and "Pasta duplicada" in r["erro"]
+
+
+def test_atraso_indexacao_pos_post_encontra_no_retry():
+    client = Client([[], [], [{"id": 9200, "folder": "Proc - 9200"}]])
+    r = h.cadastrar_processo_http(
+        Page([ROW_BQI]), DADOS, CadApi(client),
+        _atrasos_pos_post=(0.0, 0.0), _sleep=lambda _: None,
+    )
+    assert r["sucesso"] and r["estado"] == "OK" and r["id"] == 9200
+
+
+def test_api_fora_pos_post_devolve_incerto_com_payload():
+    client = Client([[], {}])  # pre-check vazio; pos-POST API fora (sem 'value')
+    r = h.cadastrar_processo_http(
+        Page([ROW_BQI]), DADOS, CadApi(client),
+        _atrasos_pos_post=(0.0,), _sleep=lambda _: None,
+    )
+    assert not r["sucesso"] and r["estado"] == "INCERTO" and r.get("payload") is not None
 
 
 def test_form_mudou_nao_posta():

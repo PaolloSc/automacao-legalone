@@ -134,11 +134,10 @@ Feito e testado ao vivo (CNJs fictícios, processos e contatos apagados depois):
 
 Pendente, na ordem da seção "Implementação proposta":
 
-- [ ] Estados por canal (`OK`/`NAO_SE_APLICA`/`FALHOU_ANTES`/`INCERTO`/`BLOQUEADO`) e **reconciliação do
-      `INCERTO`**: hoje, se o processo é criado mas a API demora a mostrá-lo, o fluxo cai no robô, que
-      encerra como "já cadastrado" sem gravar valor e pedidos.
-- [ ] Conferência pela API também nas operações feitas pelo navegador.
-- [ ] Payloads de decisão/arquivamento alinhados às chaves do Forms (hoje gravariam PATCH vazio).
+- [x] Estados por canal (`OK`/`NAO_SE_APLICA`/`FALHOU_ANTES`/`INCERTO`/`BLOQUEADO`) e **reconciliação do
+      `INCERTO`** (`legalone_canais.py` + `legalone_http_cadastro.py` + `automacao_legalone_completa.py`).
+- [x] Conferência pela API também nas operações feitas pelo navegador (`conferir_pos_escrita_api`).
+- [ ] Payloads de decisão/arquivamento alinhados às chaves do Copilot (hoje gravariam PATCH vazio).
 - [ ] Spike do form interno em **alteração** (decisão/arquivamento com Encerrado) e **novo recurso**.
 - [ ] Vigia diário da tela (abre o create sem salvar, confere campos e lookups, avisa no Teams).
 - [ ] Mapear a chamada da tela nova (`firm.legalone.com.br`) como plano B se a clássica for desligada.

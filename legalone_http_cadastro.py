@@ -336,14 +336,18 @@ def buscar_processo(client, cnj: str) -> dict:
     return vals[0] if vals else {}
 
 
-def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
+def cadastrar_processo_http(page, dados: dict, cad_api,
+                            _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
+                            _sleep=None) -> dict:
     """Cria o processo pelo form. cad_api = LegalOneApiCadastro (client + resolver).
-    Retorno igual ao cadastro pela API: {sucesso, id, erro}, mais
-    bloqueado=True quando e regra de negocio (nao cair no robo)."""
+    Retorno: {sucesso, estado, id, erro}, mais pasta/aviso/bloqueado/payload.
+    estado: OK | FALHOU_ANTES | INCERTO | BLOQUEADO."""
+    import time as _time
     from legalone_api_payload import build_lawsuit_payload
 
+    dormir = _sleep or _time.sleep
     client, cnj = cad_api.client, dados.get("cnj")
-    fora = []
+    fora, enviado, payload = [], False, None
     try:
         payload = build_lawsuit_payload(
             dados, cad_api.resolver, pedidos=cad_api._extrair_pedidos(dados),
@@ -351,7 +355,8 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
             pedidos_fora=fora)
         if buscar_processo(client, cnj):
             # O robo sabe tratar "ja cadastrado" (log, pasta, sem tarefas novas).
-            return {"sucesso": False, "id": None, "erro": "Processo ja existe no Legal One"}
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None,
+                    "erro": "Processo ja existe no Legal One"}
 
         contrato = dados.get("contrato_honorarios") or dados.get("negociacao_contrato") or ""
         r = page.context.request.get(LOOKUP_CONTRATO, params={"term": contrato, "pageSize": "20"})
@@ -370,24 +375,40 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
         page.wait_for_selector('[name="NumeroCNJ"]', state="attached", timeout=60000)
         faltou = page.evaluate(JS_FILL, {"campos": campos, "area": str(area)})
         if faltou:
-            return {"sucesso": False, "id": None, "erro": f"Form mudou, campos ausentes: {faltou}"}
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None,
+                    "erro": f"Form mudou, campos ausentes: {faltou}"}
         body = page.evaluate(JS_SERIALIZE)
+        enviado = True
         resp = page.context.request.post(EDIT_URL, data=body, headers={
             "Content-Type": "application/x-www-form-urlencoded", "Referer": CREATE_URL})
         erros = erros_da_resposta(resp.text())
-        criado = buscar_processo(client, cnj)
+        atrasos = (0.0,) if erros else (_atrasos_pos_post or (0.0,))
+        criado = {}
+        for espera in atrasos:
+            if espera and espera > 0:
+                dormir(espera)
+            criado = buscar_processo(client, cnj)
+            if criado.get("id"):
+                break
         novo_id = criado.get("id")
         if not novo_id:
-            return {"sucesso": False, "id": None,
-                    "erro": "Form nao criou o processo: " + ("; ".join(erros) or f"HTTP {resp.status}")}
+            if erros:
+                return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None,
+                        "erro": "Form nao criou o processo: " + "; ".join(erros)}
+            return {"sucesso": False, "estado": "INCERTO", "id": None, "payload": payload,
+                    "erro": f"Form nao confirmou criacao do processo: HTTP {resp.status}"}
     except CadastroBloqueado as e:
-        return {"sucesso": False, "id": None, "erro": str(e), "bloqueado": True}
+        return {"sucesso": False, "estado": "BLOQUEADO", "id": None, "erro": str(e), "bloqueado": True}
     except Exception as e:
         logger.exception("[HTTP] Falha no cadastro CNJ=%s", cnj)
-        return {"sucesso": False, "id": None, "erro": f"{type(e).__name__}: {e}"}
+        res_err = {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
+                   "id": None, "erro": f"{type(e).__name__}: {e}"}
+        if enviado and payload is not None:
+            res_err["payload"] = payload
+        return res_err
 
     logger.info("[HTTP] Processo criado id=%s (contrato %s)", novo_id, contrato_row["Value"])
-    resultado = {"sucesso": True, "id": novo_id, "erro": None, "pasta": criado.get("folder")}
+    resultado = {"sucesso": True, "estado": "OK", "id": novo_id, "erro": None, "pasta": criado.get("folder")}
     # O processo existe; o que a API nao gravar fica para conferencia manual.
     avisos = completar_pela_api(client, novo_id, payload)
     avisos += [f"Pedido {nome!r} nao existe no catalogo do Legal One: NAO cadastrado, conferir na peticao"
