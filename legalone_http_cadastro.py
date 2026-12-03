@@ -52,9 +52,10 @@ CUSTOM_FIELDS_FORM = {
 # derrubar o titulo e o tipo de acao.
 PATCH_CAPA = ("title", "actionTypeId", "distributionDate", "oldNumber", "phaseId")
 # Localizacao em PATCH proprio: um id de cidade/comarca ruim nao derruba a capa.
-PATCH_LOCAL = ("courtId", "justiceId", "levelId", "stateId", "cityId", "jurisdictionId")
+PATCH_LOCAL = ("courtId", "justiceId", "levelId", "stateId", "cityId", "jurisdictionId",
+               "courtPanel", "courtPanelNumberText", "procedure")
 PATCH_EXTRAS = (
-    "MonetaryAmountType", "monetaryAmount", "claims", "contingency", "probabilityType",
+    "MonetaryAmountType", "monetaryAmount", "contingency", "probabilityType",
     "probability", "resultDate", "risk", "result",
 )
 # Conferidos depois do PATCH (valores simples, comparaveis 1 a 1).
@@ -164,6 +165,21 @@ def completar_pela_api(client, novo_id, payload: dict) -> list[str]:
         status, body = client.patch_json(f"Lawsuits/{novo_id}", parte)
         if not 200 <= status < 300:
             avisos.append(f"Criado, mas PATCH {nome} {sorted(parte)} falhou: HTTP {status} {str(body)[:300]}")
+    # Pedidos e campos personalizados tem rota propria (testado no 9196, 03/12/2026).
+    for claim in payload.get("claims", []):
+        status, body = client.post_json(f"Lawsuits/{novo_id}/claims", claim)
+        if not 200 <= status < 300:
+            avisos.append(f"Criado, mas pedido {claim['claim']['id']} falhou: HTTP {status} {str(body)[:200]}")
+    if payload.get("customFields"):
+        linhas = {c.get("customFieldId"): c.get("id") for c in
+                  (client.get_json(f"Lawsuits/{novo_id}/customfields") or {}).get("value") or []}
+        for campo in payload["customFields"]:
+            linha = linhas.get(campo["customFieldId"])
+            valor = {k: v for k, v in campo.items() if k != "customFieldId"}
+            status, body = (client.patch_json(f"Lawsuits/{novo_id}/customfields/{linha}", valor) if linha
+                            else client.post_json(f"Lawsuits/{novo_id}/customfields", campo))
+            if not 200 <= status < 300:
+                avisos.append(f"Criado, mas campo {campo['customFieldId']} falhou: HTTP {status} {str(body)[:200]}")
     esperado = {k: payload[k] for k in CONFERIR if k in payload}
     if esperado:
         lido = client.get_json(f"Lawsuits/{novo_id}", {"$select": ",".join(["id", *esperado])}) or {}

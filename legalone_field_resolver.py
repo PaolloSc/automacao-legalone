@@ -80,11 +80,11 @@ class FieldResolver:
         logger.warning("[RESOLVE] %s nao encontrado: %s", kind, name)
         return None
 
-    def _todas_as_paginas(self, path: str) -> list[dict]:
+    def _todas_as_paginas(self, path: str, base: Optional[dict] = None) -> list[dict]:
         """A API pagina de 30 em 30 (@odata.nextLink). Ler so a 1a pagina
         deixava 'Ação Ordinária' (66) e o TJMG (170) de fora (03/12/2026)."""
         rows: list[dict] = []
-        params = None
+        params = dict(base) if base else None
         for _ in range(100):  # teto: 3000 linhas
             data = self.client.get_json(path, params) if params else self.client.get_json(path)
             pagina = data.get("value", data) if isinstance(data, dict) else data
@@ -93,7 +93,7 @@ class FieldResolver:
             rows += pagina
             if not (isinstance(data, dict) and data.get("@odata.nextLink")):
                 break
-            params = {"$skip": len(rows)}
+            params = {**(base or {}), "$skip": len(rows)}
         return rows
 
     def resolve_filtrado(self, path: str, filtro: str) -> Optional[dict]:
@@ -207,6 +207,15 @@ class FieldResolver:
             return None
         return self.static_map.get(kind, {}).get(key)
 
+    def resolve_court_panel(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("court_panel", name)
+
+    def resolve_procedure(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("procedure", name)
+
+    def resolve_responsabilidade(self, name: Any) -> Optional[int]:
+        return self._resolve_static_only("responsabilidade", name)
+
     def resolve_risk(self, name: Any) -> Optional[int]:
         return self._resolve_static_only("risk", name)
 
@@ -231,9 +240,8 @@ class FieldResolver:
         if not key:
             return None
         if "litigationclaimtypename" not in self._cache:
-            data = self.client.get_json("litigationclaimtypename", params={"$expand": "linksNature"})
-            rows = data.get("value", data) if isinstance(data, dict) else data
-            self._cache["litigationclaimtypename"] = rows if isinstance(rows, list) else []
+            self._cache["litigationclaimtypename"] = self._todas_as_paginas(
+                "litigationclaimtypename", {"$expand": "linksNature"})
 
         candidatos = [
             row for row in self._cache["litigationclaimtypename"]

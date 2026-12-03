@@ -37,6 +37,19 @@ STATIC_MAP: dict = {
                  "acao ordinaria procedimento comum": 2, "procedimento comum civel": 2},
     # Tipo de acao quando so vem a natureza trabalhista (22 = Reclamação trabalhista).
     "tipo_acao": {"trabalhista": 22},
+    # Vara e procedimento nao tem tabela na API: ids minerados de 1.530 processos
+    # reais (GET /lawsuits $select=courtPanel,procedure, 03/12/2026).
+    "court_panel": {"vara do trabalho": 4, "vara civel": 1, "unidade jurisdicional civel": 62,
+                    "juizado especial civel": 14, "juizado especial civel e criminal": 16,
+                    "vara federal com jef adjunto": 109, "vara": 22, "unidade jurisdicional": 90,
+                    "vara de familia": 19, "vara empresarial": 61, "vara federal civel": 75,
+                    "vara da fazenda publica": 3, "vara federal de execucao fiscal": 72,
+                    "vara federal": 23, "vara unica": 25, "vara de execucoes": 29, "turma": 6,
+                    "vara da fazenda publica e autarquias": 106},
+    "procedure": {"ordinario": 5, "sumarissimo": 3, "especial": 1, "comum": 10, "execucao": 9,
+                  "administrativo": 4, "sumario": 2, "jurisdicao voluntaria": 13, "cautelar": 11},
+    # Campo "Responsabilidade" (3764): GET /customfieldsdefinitions/3764/options
+    "responsabilidade": {"direta": 100, "subsidiaria": 101, "solidaria": 102},
 }
 
 # GET /customfieldsdefinitions (21/10/2026): unicos campos de lista com
@@ -46,6 +59,13 @@ CUSTOM_FIELDS_OBRIGATORIOS = [
     {"customFieldId": 3668, "listItemIdValue": 7},   # Datacloud configurado?
     {"customFieldId": 3674, "listItemIdValue": 11},  # Voce cadastrou o Centro de Custo?
 ]
+
+
+
+def _com_obrigatorios(campos: list[dict]) -> list[dict]:
+    informados = {c["customFieldId"] for c in campos}
+    return campos + [c for c in CUSTOM_FIELDS_OBRIGATORIOS if c["customFieldId"] not in informados]
+
 
 LAWSUITS_PATH = "Lawsuits"
 APPEALS_PATH = "Appeals"
@@ -103,7 +123,7 @@ class LegalOneApiCadastro:
             default_office_id=self.default_office_id,
         )
 
-        payload.setdefault("customFields", list(CUSTOM_FIELDS_OBRIGATORIOS))
+        payload["customFields"] = _com_obrigatorios(payload.get("customFields", []))
         status, body = self.client.post_json(LAWSUITS_PATH, payload)
         if 200 <= status < 300:
             new_id = body.get("id") if isinstance(body, dict) else None
@@ -140,7 +160,7 @@ class LegalOneApiCadastro:
             default_office_id=self.default_office_id,
         )
 
-        payload.setdefault("customFields", list(CUSTOM_FIELDS_OBRIGATORIOS))
+        payload["customFields"] = _com_obrigatorios(payload.get("customFields", []))
         status, body = self.client.post_json(APPEALS_PATH, payload)
         if 200 <= status < 300:
             new_id = body.get("id") if isinstance(body, dict) else None

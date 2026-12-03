@@ -90,3 +90,74 @@ def test_tabela_paginada_le_todas_as_paginas():
             return {"value": pagina, **({"@odata.nextLink": "x"} if skip + 30 < 119 else {})}
 
     assert FieldResolver(Paginado()).resolve_tipo_acao("Tipo 66") == 66
+
+
+class ResolverCompleto(Resolver):
+    from legalone_api_cadastro import STATIC_MAP as _S
+
+    def resolve_court_panel(self, n):
+        return self._S["court_panel"].get(n)
+
+    def resolve_procedure(self, n):
+        from legalone_field_resolver import _normalize
+        return self._S["procedure"].get(_normalize(n))
+
+    def resolve_responsabilidade(self, n):
+        from legalone_field_resolver import _normalize
+        return self._S["responsabilidade"].get(_normalize(n))
+
+    def resolve_claim_type(self, n, nature_id=None):
+        return {"Diferença Salarial": 24, "Honorários advocatícios": 52}.get(n)
+
+
+def test_vara_procedimento_pedidos_e_campos_como_o_modelo_9192():
+    dados = {**DADOS_COPILOT, "outros_dados": {
+        **DADOS_COPILOT["outros_dados"], "vara": "46ª Vara do Trabalho de Belo Horizonte",
+        "procedimento": "Rito Ordinário", "data_citacao": "27/11/2026", "responsabilidade": "Direta",
+        "pedidos": "Diferença Salarial; Honorários advocatícios; Pedido inventado"}}
+    p = build_lawsuit_payload(dados, ResolverCompleto())
+    assert p["courtPanel"] == {"id": 4} and p["courtPanelNumberText"] == "46"
+    assert p["procedure"] == {"id": 5}
+    assert p["customFields"] == [{"customFieldId": 3655, "dateValue": "2026-11-27T00:00:00Z"},
+                                 {"customFieldId": 3764, "listItemIdValue": 100}]
+    assert [c["claim"]["id"] for c in p["claims"]] == [24, 52]  # fora do catalogo fica de fora
+    assert p["claims"][0]["claimRatings"][0]["Rating"] == {"id": 1}  # "Principal", obrigatoria
+
+
+def test_procedimento_civel_do_copilot():
+    p = build_lawsuit_payload({**DADOS_COPILOT, "procedimento": "Procedimento Comum / Ação Ordinária"},
+                              ResolverCompleto())
+    assert p["procedure"] == {"id": 10}
+
+
+def test_pedidos_e_campos_vao_pelas_rotas_proprias():
+    from legalone_http_cadastro import completar_pela_api
+
+    class Cliente:
+        def __init__(self):
+            self.chamadas = []
+
+        def patch_json(self, path, body):
+            self.chamadas.append(("PATCH", path, body))
+            return 204, {}
+
+        def post_json(self, path, body):
+            self.chamadas.append(("POST", path, body))
+            return 201, {}
+
+        def get_json(self, path, params=None):
+            if path.endswith("customfields"):
+                return {"value": [{"id": 500, "customFieldId": 3655}]}
+            return {"id": 1, "title": "T"}
+
+    c = Cliente()
+    avisos = completar_pela_api(c, 1, {
+        "title": "T", "courtPanel": {"id": 4}, "monetaryAmount": {"value": 1},
+        "claims": [{"claim": {"id": 24}}],
+        "customFields": [{"customFieldId": 3655, "dateValue": "x"},
+                         {"customFieldId": 3764, "listItemIdValue": 100}]})
+    assert avisos == []
+    assert ("POST", "Lawsuits/1/claims", {"claim": {"id": 24}}) in c.chamadas
+    assert ("PATCH", "Lawsuits/1/customfields/500", {"dateValue": "x"}) in c.chamadas
+    assert ("POST", "Lawsuits/1/customfields", {"customFieldId": 3764, "listItemIdValue": 100}) in c.chamadas
+    assert not any("claims" in b for m, p, b in c.chamadas if p == "Lawsuits/1")

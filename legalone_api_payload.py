@@ -129,8 +129,9 @@ def build_claims(
         tipo = _normalize(pedido.get("tipo") or "Exito")
         is_loss = tipo == "perda"
         rating: dict = {"ProbabilityType": "Loss" if is_loss else "Success"}
-        if default_rating_id:
-            rating["Rating"] = {"id": default_rating_id}
+        # Classificacao e' obrigatoria (400 sem ela, 03/12/2026); 1 = "Principal"
+        # (GET /litigationclaimsratingstypes, tabela de sistema).
+        rating["Rating"] = {"id": default_rating_id or 1}
         if hasattr(resolver, "resolve_claim_probability"):
             prob_id = resolver.resolve_claim_probability(
                 pedido.get("grau", ""), "Loss" if is_loss else "Success"
@@ -291,6 +292,58 @@ def build_localizacao(dados: dict, resolver) -> dict:
     return out
 
 
+def _pedidos(valor) -> list[dict]:
+    """Copilot: lista de nomes do catalogo (ou de {pedido, valor}); texto
+    vira lista por ';' ou quebra de linha. Nome fora do catalogo e' omitido
+    (e logado) pelo build_claims."""
+    if isinstance(valor, str):
+        valor = re.split(r"[;\n]", valor)
+    if not isinstance(valor, list):
+        return []
+    return [p if isinstance(p, dict) else {"pedido": str(p).strip()} for p in valor if p]
+
+
+def build_vara_e_procedimento(dados: dict, resolver) -> dict:
+    """'2ª Vara Cível de Betim' -> numero 2 + vara 'Vara Cível'; procedimento
+    'Procedimento Comum / Ação Ordinária' -> Comum. Ids do static_map (a API
+    nao tem tabela para nenhum dos dois)."""
+    out: dict = {}
+    if not hasattr(resolver, "resolve_court_panel"):
+        return out
+    m = re.match(r"\s*(\d+)\s*[ªºaoª°.]?\s*(.*)", str(dados.get("vara") or ""))
+    numero, nome = (m.group(1), m.group(2)) if m else ("", str(dados.get("vara") or ""))
+    palavras = _normalize(nome).split()
+    for n in range(len(palavras), 0, -1):  # "vara civel de betim" -> "vara civel"
+        panel_id = resolver.resolve_court_panel(" ".join(palavras[:n]))
+        if panel_id:
+            out["courtPanel"] = {"id": panel_id}
+            if numero:
+                out["courtPanelNumberText"] = numero
+            break
+    for nome in str(dados.get("procedimento") or "").split("/"):
+        proc_id = resolver.resolve_procedure(re.sub(r"^\s*(procedimento|rito)\s+", "", nome, flags=re.I))
+        if proc_id:
+            out["procedure"] = {"id": proc_id}
+            break
+    return out
+
+
+# GET /customfieldsdefinitions (03/12/2026)
+CF_DATA_CITACAO, CF_RESPONSABILIDADE = 3655, 3764
+
+
+def build_custom_fields(dados: dict, resolver) -> list[dict]:
+    campos = []
+    data = _data_br_para_iso(dados.get("data_citacao"))
+    if data:
+        campos.append({"customFieldId": CF_DATA_CITACAO, "dateValue": data})
+    if dados.get("responsabilidade") and hasattr(resolver, "resolve_responsabilidade"):
+        item = resolver.resolve_responsabilidade(dados["responsabilidade"])
+        if item:
+            campos.append({"customFieldId": CF_RESPONSABILIDADE, "listItemIdValue": item})
+    return campos
+
+
 def build_lawsuit_payload(
     dados: dict,
     resolver,
@@ -409,7 +462,15 @@ def build_lawsuit_payload(
     if participants:
         payload["participants"] = participants
 
-    claims = build_claims(pedidos or [], resolver, nature_id=nature_id, default_rating_id=default_rating_id)
+    payload.update(build_vara_e_procedimento(dados, resolver))
+    campos = build_custom_fields(dados, resolver)
+    if campos:
+        payload["customFields"] = campos
+
+    # Pedido sem grau/tipo herda o do processo.
+    padrao = {"grau": dados.get("grau_probabilidade"), "tipo": "Perda" if probabilidade == "perda" else "Exito"}
+    pedidos = [{**padrao, **{k: v for k, v in p.items() if v}} for p in (pedidos or _pedidos(dados.get("pedidos")))]
+    claims = build_claims(pedidos, resolver, nature_id=nature_id, default_rating_id=default_rating_id)
     if claims:
         payload["claims"] = claims
 
