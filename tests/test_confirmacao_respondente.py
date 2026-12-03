@@ -11,23 +11,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from automacao_legalone_completa import AutomacaoLegalOne
-from outlook_monitor_graph import OutlookMonitorGraph
-
-NOTIFICACAO = (
-    "<html><body><p>Cadastro de processos NOVOS LegalOne trabalhista</p>"
-    "<p>Ol&aacute;,</p><p>Voc&ecirc; recebeu uma nova resposta de "
-    "<b>Marcela Leite Kato</b>.</p><a href='https://forms.office.com/x'>"
-    "Exibir resultados</a></body></html>"
-)
-
-
-def test_extrai_nome_de_quem_respondeu():
-    assert OutlookMonitorGraph.extrair_respondente(NOTIFICACAO) == "Marcela Leite Kato"
-
-
-def test_corpo_sem_respondente():
-    assert OutlookMonitorGraph.extrair_respondente("<p>qualquer coisa</p>") is None
-    assert OutlookMonitorGraph.extrair_respondente("") is None
 
 
 def test_nome_vira_email_do_escritorio():

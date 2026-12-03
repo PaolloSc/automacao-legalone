@@ -138,61 +138,6 @@ class OutlookMonitorGraph:
     # ------------------------------------------------------------------
     # Leitura de emails
     # ------------------------------------------------------------------
-    def extrair_link_forms(self, corpo_email: str) -> str | None:
-        """Extrai o link do Microsoft Forms do corpo do email."""
-        patterns = [
-            r"https://forms\.office\.com/[^\s<>\"]+",
-            r"https://forms\.microsoft\.com/[^\s<>\"]+",
-            r"https://forms\.cloud\.microsoft/[^\s<>\"]+",
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, corpo_email)
-            if match:
-                url = match.group(0)
-                url = re.sub(r'[.,;!?\)]+$', "", url)
-                logger.info(f"[LINK] Forms encontrado: {url}")
-                return url
-        logger.warning("[AVISO] Nenhum link do Forms encontrado no email")
-        return None
-
-    @staticmethod
-    def _sessao_forms_ok(link: str, cache: dict) -> bool:
-        """Confere a sessao do Forms ANTES de marcar o e-mail como lido.
-
-        Sem isso o robo marcava lido, gravava no estado e so' entao o extrator
-        batia no login (29/10/2026: 63 e-mails perdidos assim). Qualquer erro
-        conta como sessao ruim: o e-mail fica nao lido e volta no proximo ciclo.
-        """
-        m = re.search(r"(?:FormId=|[?&]id=)([^&#\"]+)", link)
-        if not m:
-            return True  # sem form id nao ha' como conferir; segue o fluxo antigo
-        form_id = m.group(1)
-        if form_id not in cache:
-            from forms_api_cliente import sessao_forms_valida
-            try:
-                cache[form_id] = sessao_forms_valida(
-                    "browser_data/state.json",  # mesmo default do FormsExtractor
-                    form_id,
-                    os.getenv("FORMS_API_TENANT_ID", "b3308b02-3160-463b-8b8c-cb0f556f4e77"),
-                    os.getenv("FORMS_API_USER_ID", "5fd503f6-bf9f-4c2c-b305-a33259dc8147"),
-                )
-            except Exception as e:
-                logger.warning(f"[FORMS] Nao consegui conferir a sessao do Forms: {e}")
-                cache[form_id] = False
-        return cache[form_id]
-
-    @staticmethod
-    def extrair_respondente(corpo_email: str) -> str | None:
-        """'Voce recebeu uma nova resposta de Marcela Leite Kato.' -> o nome.
-
-        E' o unico lugar onde o Forms diz QUEM respondeu: a resposta em si so'
-        traz as perguntas do formulario, sem identificar quem preencheu.
-        """
-        import html as html_mod
-        texto = html_mod.unescape(re.sub(r'<[^>]+>', ' ', corpo_email or ''))
-        m = re.search(r'nova resposta de\s+([^.<\n]{3,80})', texto, re.IGNORECASE)
-        return re.sub(r'\s+', ' ', m.group(1)).strip(' .') if m else None
-
     def _extrair_json_do_corpo(self, corpo_html: str) -> dict | None:
         """Tenta extrair JSON estruturado do corpo do email (emails do Copilot)."""
         import html as html_mod
@@ -229,19 +174,17 @@ class OutlookMonitorGraph:
         return None
 
     def buscar_novos_emails(self, minutos_atras: int = 30) -> list[dict]:
-        """Busca emails recentes — aceita Forms (link) E Copilot (JSON direto)."""
+        """Busca e-mails recentes do Copilot e de correcao do Teams (JSON no corpo).
+
+        O Forms foi extinto (03/12/2026): e-mail de resposta do Forms nao entra mais.
+        """
         data_limite = (datetime.now(timezone.utc) - timedelta(minutes=minutos_atras)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
 
-        # OData filter: aceita TODOS os assuntos de Forms OU Copilot
-        assuntos_forms = " or ".join(
-            f"contains(subject, '{assunto}')" for assunto in self.assunto_filtro
-        )
         filtro_str = (
             f"receivedDateTime ge {data_limite}"
-            f" and (({assuntos_forms})"
-            f" or contains(subject, '{self.COPILOT_ASSUNTO}')"
+            f" and (contains(subject, '{self.COPILOT_ASSUNTO}')"
             f" or contains(subject, '{self.CORRECAO_ASSUNTO}'))"
         )
 
@@ -262,7 +205,6 @@ class OutlookMonitorGraph:
 
         mensagens = resp.json().get("value", [])
         emails_encontrados = []
-        sessao_forms: dict = {}
 
         for msg in mensagens:
             msg_id = msg["id"]
@@ -285,8 +227,7 @@ class OutlookMonitorGraph:
             subject = msg.get("subject", "")
             corpo = msg.get("body", {}).get("content", "")
 
-            # Detecta se é email de correcao (Teams 'Nao validei'), do Copilot
-            # (JSON) ou do Forms (link)
+            # Detecta se é email de correcao (Teams 'Nao validei') ou do Copilot (JSON)
             is_correcao = self.CORRECAO_ASSUNTO.lower() in subject.lower()
             is_copilot = self.COPILOT_ASSUNTO.lower() in subject.lower()
 
@@ -330,38 +271,7 @@ class OutlookMonitorGraph:
                 logger.info(f"[COPILOT] Email do Copilot detectado: CNJ={json_data.get('cnj', '?')}")
 
             else:
-                # Email do Forms: filtro de remetente + link obrigatório
-                if self.remetente_filtro and self.remetente_filtro not in sender_addr:
-                    continue
-
-                link = self.extrair_link_forms(corpo)
-                # Identifica qual assunto de Forms casou (usado pelo fluxo principal
-                # para escolher o mapeador correto)
-                assunto_detectado = next(
-                    (a for a in self.assunto_filtro if a.lower() in subject.lower()),
-                    self.assunto_filtro[0] if self.assunto_filtro else "",
-                )
-                dados = {
-                    "subject": subject,
-                    "sender": sender_addr,
-                    "received_time": msg.get("receivedDateTime", ""),
-                    "body": corpo,
-                    "entry_id": msg_id,
-                    "forms_link": link,
-                    "assunto_detectado": assunto_detectado,
-                    # Quem preencheu — vira destinatario do e-mail de sucesso.
-                    "respondente": self.extrair_respondente(corpo),
-                }
-
-                if dados["forms_link"]:
-                    if not self._sessao_forms_ok(dados["forms_link"], sessao_forms):
-                        logger.error(
-                            "[FORMS] Sessao Microsoft ausente/expirada — e-mail fica NAO lido "
-                            f"ate renovar browser_data/state.json: {subject}"
-                        )
-                        continue
-                    emails_encontrados.append(dados)
-                    self.emails_processados.add(chave)
+                continue  # nao e' Copilot nem correcao (o Forms foi extinto)
 
             # Marca como lido
             try:
@@ -393,9 +303,8 @@ class OutlookMonitorGraph:
         logger.info("=" * 60)
         logger.info("[INICIO] Monitoramento contínuo via Graph API")
         logger.info(f"[CONFIG] Caixa: {self.user_email}")
-        logger.info(f"[CONFIG] Assunto Forms: {self.assunto_filtro}")
         logger.info(f"[CONFIG] Assunto Copilot: '{self.COPILOT_ASSUNTO}'")
-        logger.info(f"[CONFIG] Remetente contém: '{self.remetente_filtro}'")
+        logger.info(f"[CONFIG] Assunto correcao: '{self.CORRECAO_ASSUNTO}'")
         logger.info(f"[CONFIG] Intervalo: {self.intervalo_checagem}s")
         logger.info("=" * 60)
 
