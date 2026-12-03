@@ -300,7 +300,10 @@ def _pedidos(valor) -> list[dict]:
         valor = re.split(r"[;\n]", valor)
     if not isinstance(valor, list):
         return []
-    return [p if isinstance(p, dict) else {"pedido": str(p).strip()} for p in valor if p]
+    # O agente copia o prefixo da linha do catalogo ("Trabalhista: Horas Extras").
+    prefixo = re.compile(r"^\s*(trabalhista|c[ií]vel|tribut[aá]ria|administrativo|previdenci[aá]ria|ambiental|"
+                         r"empresarial|penal|constitucional|fam[ií]lia|criminal|consumidor)\s*:\s*", re.I)
+    return [p if isinstance(p, dict) else {"pedido": prefixo.sub("", str(p)).strip()} for p in valor if p]
 
 
 def build_vara_e_procedimento(dados: dict, resolver) -> dict:

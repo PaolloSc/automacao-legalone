@@ -37,7 +37,8 @@ def _normalize(value: Any) -> str:
 
 
 def _sem_conectivos(value: Any) -> str:
-    return " ".join(w for w in _normalize(value).split() if w not in ("de", "da", "do", "das", "dos", "e"))
+    palavras = ("artigo" if w == "art" else w for w in _normalize(value).split())
+    return " ".join(w for w in palavras if w not in ("de", "da", "do", "das", "dos", "e"))
 
 
 def _only_digits(value: Any) -> str:

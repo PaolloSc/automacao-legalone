@@ -169,3 +169,19 @@ def test_pedido_casa_sem_conectivos():
             return {"value": [{"id": 7, "description": "Multa artigo 477 clt", "linksNature": []}]}
 
     assert FieldResolver(Cat()).resolve_claim_type("Multa do Artigo 477 da CLT") == 7
+
+
+def test_pedidos_como_o_agente_manda_hoje():
+    """Resposta real do agente no teste de 03/12/2026."""
+    from legalone_api_payload import _pedidos
+
+    class Cat:
+        def get_json(self, path, params=None):
+            return {"value": [{"id": i, "description": d, "linksNature": []} for i, d in
+                              enumerate(["Horas Extras", "Adicional de Insalubridade",
+                                         "Multa artigo 477 clt", "Honorários advocatícios"])]}
+
+    r = FieldResolver(Cat())
+    texto = ("Trabalhista: Horas Extras; Trabalhista: Adicional de Insalubridade; "
+             "Trabalhista: Multa do art. 477 da CLT; Trabalhista: Honorários Advocatícios")
+    assert [r.resolve_claim_type(p["pedido"]) for p in _pedidos(texto)] == [0, 1, 2, 3]
