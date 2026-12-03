@@ -24,7 +24,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 LIMITE = 40_000      # texto devolvido ao agente (~10 mil tokens)
 INICIO = 10_000      # cabecalho + qualificacao das partes
@@ -215,7 +215,8 @@ def health():
 
 @app.get("/connector.json")
 def conector():
-    return swagger(BASE)
+    # "Importar OpenAPI da URL" do Power Apps baixa pelo navegador: precisa de CORS
+    return JSONResponse(swagger(BASE), headers={"Access-Control-Allow-Origin": "*"})
 
 
 def swagger(base_url: str) -> dict:
