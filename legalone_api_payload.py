@@ -106,6 +106,7 @@ def build_claims(
     resolver,
     nature_id: Optional[int] = None,
     default_rating_id: Optional[int] = None,
+    fora: Optional[list] = None,
 ) -> list[dict]:
     """Monta claims (LitigationClaimModel). 'pedido' nao e texto livre — a
     API so aceita claim.id de um catalogo restrito por natureza
@@ -124,6 +125,8 @@ def build_claims(
             break
         claim_type_id = resolver.resolve_claim_type(pedido.get("pedido", ""), nature_id)
         if not claim_type_id:
+            if fora is not None and pedido.get("pedido"):
+                fora.append(pedido["pedido"])  # IA pode inventar nome: quem chama avisa o advogado
             continue
 
         tipo = _normalize(pedido.get("tipo") or "Exito")
@@ -354,6 +357,7 @@ def build_lawsuit_payload(
     default_status_id: Optional[int] = None,
     default_office_id: Optional[int] = None,
     default_rating_id: Optional[int] = None,
+    pedidos_fora: Optional[list] = None,
 ) -> dict:
     # O Copilot manda valor, contingencia, risco, probabilidade, advogado,
     # procedimento etc. dentro de outros_dados; o nivel de cima ganha quando
@@ -473,7 +477,8 @@ def build_lawsuit_payload(
     # Pedido sem grau/tipo herda o do processo.
     padrao = {"grau": dados.get("grau_probabilidade"), "tipo": "Perda" if probabilidade == "perda" else "Exito"}
     pedidos = [{**padrao, **{k: v for k, v in p.items() if v}} for p in (pedidos or _pedidos(dados.get("pedidos")))]
-    claims = build_claims(pedidos, resolver, nature_id=nature_id, default_rating_id=default_rating_id)
+    claims = build_claims(pedidos, resolver, nature_id=nature_id, default_rating_id=default_rating_id,
+                          fora=pedidos_fora)
     if claims:
         payload["claims"] = claims
 

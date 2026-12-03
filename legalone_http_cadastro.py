@@ -343,10 +343,12 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
     from legalone_api_payload import build_lawsuit_payload
 
     client, cnj = cad_api.client, dados.get("cnj")
+    fora = []
     try:
         payload = build_lawsuit_payload(
             dados, cad_api.resolver, pedidos=cad_api._extrair_pedidos(dados),
-            default_status_id=cad_api.default_status_id, default_office_id=cad_api.default_office_id)
+            default_status_id=cad_api.default_status_id, default_office_id=cad_api.default_office_id,
+            pedidos_fora=fora)
         if buscar_processo(client, cnj):
             # O robo sabe tratar "ja cadastrado" (log, pasta, sem tarefas novas).
             return {"sucesso": False, "id": None, "erro": "Processo ja existe no Legal One"}
@@ -388,6 +390,8 @@ def cadastrar_processo_http(page, dados: dict, cad_api) -> dict:
     resultado = {"sucesso": True, "id": novo_id, "erro": None, "pasta": criado.get("folder")}
     # O processo existe; o que a API nao gravar fica para conferencia manual.
     avisos = completar_pela_api(client, novo_id, payload)
+    avisos += [f"Pedido {nome!r} nao existe no catalogo do Legal One: NAO cadastrado, conferir na peticao"
+               for nome in fora]
     if avisos:
         resultado["aviso"] = " | ".join(avisos)
     return resultado

@@ -115,7 +115,9 @@ def test_vara_procedimento_pedidos_e_campos_como_o_modelo_9192():
         **DADOS_COPILOT["outros_dados"], "vara": "46ª Vara do Trabalho de Belo Horizonte",
         "procedimento": "Rito Ordinário", "data_citacao": "27/11/2026", "responsabilidade": "Direta",
         "pedidos": "Diferença Salarial; Honorários advocatícios; Pedido inventado"}}
-    p = build_lawsuit_payload(dados, ResolverCompleto())
+    fora = []
+    p = build_lawsuit_payload(dados, ResolverCompleto(), pedidos_fora=fora)
+    assert fora == ["Pedido inventado"]  # vira aviso no e-mail, nao some calado
     assert p["courtPanel"] == {"id": 4} and p["courtPanelNumberText"] == "46"
     assert p["procedure"] == {"id": 5}
     assert p["customFields"] == [{"customFieldId": 3655, "dateValue": "2026-11-27T00:00:00Z"},
