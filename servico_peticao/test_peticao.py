@@ -1,0 +1,129 @@
+"""Inicial de 80 paginas: o agente recebe so o comeco e os pedidos (dados ficticios)."""
+import base64
+import io
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import peticao  # noqa: E402
+
+canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+
+
+def pdf(paginas: list[list[str]]) -> bytes:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    for linhas in paginas:
+        y = 800
+        for linha in linhas:
+            c.drawString(40, y, linha)
+            y -= 14
+        c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def inicial_80_paginas() -> bytes:
+    capa = ["EXMO. JUIZ DA 5a VARA DO TRABALHO DE BELO HORIZONTE",
+            "FULANA DE TAL, CPF 111.444.777-35, residente na Rua Exemplo, 100",
+            "em face de EXEMPLO COMERCIO LTDA, CNPJ 11.222.333/0001-81",
+            "SUMARIO", "I - DOS FATOS ..... 2", "VII - DOS PEDIDOS ..... 76"]
+    meio = [[f"Fundamento da pagina {n}: " + "texto juridico longo " * 6] * 40 for n in range(2, 76)]
+    pedidos = [["VII - DOS PEDIDOS", "a) horas extras com adicional de 50%;", "b) adicional de insalubridade;"]]
+    resto = [["c) multa do artigo 477 da CLT;"] * 30 for _ in range(77, 80)]
+    fecho = [["Da-se a causa o valor de R$ 50.000,00.", "Belo Horizonte, 1 de dezembro de 2026."]]
+    return pdf([capa] + meio + pedidos + resto + fecho)
+
+
+def test_inicial_longa_vai_so_com_comeco_e_pedidos():
+    partes, unidade = peticao.paginas_do_arquivo(inicial_80_paginas())
+    assert len(partes) == 80
+    r = peticao.trechos(partes, unidade)
+    t = r["texto"]
+    assert r["cortado"] and r["paginas_total"] == 80 and not r["aviso"]
+    assert "111.444.777-35" in t and "11.222.333/0001-81" in t       # qualificacao
+    assert "VII - DOS PEDIDOS\na) horas extras" in t                  # a secao, nao o sumario
+    assert "R$ 50.000,00" in t                                        # valor da causa
+    assert "Fundamento da pagina 40" not in t                         # o meio fica de fora
+    assert "omitidas (fatos e fundamentos)" in t and "[Páginas 76 a 80]" in t
+    assert len(t) <= peticao.LIMITE + 300
+
+
+def test_peticao_curta_vai_inteira():
+    r = peticao.trechos(*peticao.paginas_do_arquivo(pdf([["Reclamacao trabalhista " * 8] * 20] * 3)))
+    assert not r["cortado"] and r["texto"].count("Reclamacao") == 3 * 20 * 8
+
+
+def test_pdf_escaneado_nao_finge_que_leu():
+    r = peticao.trechos(*peticao.paginas_do_arquivo(pdf([[]] * 5)))
+    assert r["texto"] == "" and "escaneado" in r["aviso"]
+
+
+def test_sem_secao_de_pedidos_manda_o_fim_e_avisa():
+    paginas = [["Pagina %d " % n + "texto " * 70] * 40 for n in range(1, 31)]
+    r = peticao.trechos(*peticao.paginas_do_arquivo(pdf(paginas)))
+    assert r["cortado"] and "Pagina 30" in r["texto"] and "Não achei a seção de pedidos" in r["aviso"]
+
+
+def test_word_longo_em_blocos():
+    import docx
+    d = docx.Document()
+    d.add_paragraph("FULANA DE TAL, CPF 111.444.777-35")
+    for n in range(400):
+        d.add_paragraph(f"Fundamento {n}: " + "texto juridico " * 20)
+    d.add_paragraph("DOS PEDIDOS")
+    d.add_paragraph("a) horas extras. Valor da causa R$ 10.000,00")
+    buf = io.BytesIO()
+    d.save(buf)
+    partes, unidade = peticao.paginas_do_arquivo(buf.getvalue())
+    r = peticao.trechos(partes, unidade)
+    assert unidade == "blocos" and r["cortado"]
+    assert "111.444.777-35" in r["texto"] and "DOS PEDIDOS\na) horas extras" in r["texto"]
+    assert "Fundamento 200:" not in r["texto"]
+
+
+def test_api_exige_chave_e_devolve_trechos(monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("PETICAO_API_KEY", "k" * 48)
+    cli = TestClient(peticao.app)
+    corpo = {"arquivo_base64": base64.b64encode(inicial_80_paginas()).decode(), "nome_arquivo": "inicial.pdf"}
+    assert cli.post("/v1/trechos", json=corpo).status_code == 401
+    r = cli.post("/v1/trechos", json=corpo, headers={"X-API-Key": "k" * 48})
+    assert r.status_code == 200 and r.json()["cortado"] and "R$ 50.000,00" in r.json()["texto"]
+    ruim = cli.post("/v1/trechos", json={"arquivo_base64": base64.b64encode(b"oi").decode()},
+                    headers={"X-API-Key": "k" * 48})
+    assert ruim.status_code == 400
+    assert cli.get("/connector.json").json()["paths"]["/v1/trechos"]["post"]["operationId"] == "LerTrechosPeticao"
+
+
+def test_processo_integral_do_pje_usa_so_a_inicial():
+    """'PJE INTEGRAL' (359 pag., 03/12/2026): a inicial e o 1o documento; o rodape
+    de cada pagina traz o codigo do documento ('... as 10:46:10 - 6585c8e')."""
+    def rodape(cod):
+        return f"Documento assinado eletronicamente por FULANO, em 23/09/2026, as 10:46:10 - {cod}"
+    capa = ["PAGINA_CAPA_PROCESSO_PJE", "Processo 0010999-11.2026.5.03.0005"]
+    inicial = [["FULANA DE TAL, CPF 111.444.777-35", "texto " * 60, rodape("6585c8e")]]
+    inicial += [["Fundamento " + "texto " * 70] * 30 + [rodape("6585c8e")] for _ in range(20)]
+    inicial += [["VI - DOS PEDIDOS", "a) horas extras;", "Da-se a causa o valor de R$ 50.000,00.", rodape("6585c8e")]]
+    outros = [["Procuracao e documentos " + "texto " * 70] * 30 + [rodape("80cb5ef")] for _ in range(60)]
+    partes, unidade = peticao.paginas_do_arquivo(pdf([capa] + inicial + outros))
+    r = peticao.trechos(partes, unidade)
+    assert "Procuracao e documentos" not in r["texto"]
+    assert "VI - DOS PEDIDOS\na) horas extras" in r["texto"] and "R$ 50.000,00" in r["texto"]
+    assert "[Páginas 23 a 23]" in r["texto"]  # a inicial acaba na pagina 23 das 83
+    assert "processo inteiro do PJe" in r["aviso"] and "1 a 23" in r["aviso"]
+
+
+def test_pje_inteiro_para_de_ler_quando_acaba_a_inicial(monkeypatch):
+    lidas = []
+    from pypdf import PageObject
+    original = PageObject.extract_text
+    monkeypatch.setattr(PageObject, "extract_text", lambda self, *a, **k: lidas.append(1) or original(self, *a, **k))
+    rod = "Documento assinado eletronicamente por FULANO, em 23/09/2026, as 10:46:10 - {}"
+    paginas = [["DOS PEDIDOS a) horas extras " + "texto " * 40, rod.format("6585c8e")]] * 3
+    paginas += [["anexo " + "texto " * 40, rod.format("80cb5ef")]] * 50
+    partes, _ = peticao.paginas_do_arquivo(pdf(paginas))
+    assert len(partes) == 53 and len(lidas) == 4  # 3 da inicial + a 1a do documento seguinte
+    assert peticao.trechos(partes)["paginas_total"] == 53

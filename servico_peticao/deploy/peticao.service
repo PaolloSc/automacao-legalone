@@ -1,0 +1,14 @@
+[Unit]
+Description=Trechos da peticao (Extrator de Dados de Peticoes)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/peticao/app
+EnvironmentFile=/opt/peticao/peticao.env
+ExecStart=/opt/peticao/.venv/bin/uvicorn peticao:app --host 127.0.0.1 --port 8014
+Restart=always
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
