@@ -102,6 +102,7 @@ class OutlookMonitorGraph:
 
         # Emails já processados (persistidos em disco)
         self.emails_processados: set = _load_state()
+        self.ao_ciclo = None  # funcao opcional chamada a cada ciclo (ex.: exportar contratos)
 
     # ------------------------------------------------------------------
     # Autenticação
@@ -333,6 +334,12 @@ class OutlookMonitorGraph:
                         logger.error(f"[ERRO] Erro no callback: {e}")
                     if email_data.get("fila_id"):
                         self.fila.baixar(email_data)
+
+                if self.ao_ciclo:
+                    try:
+                        self.ao_ciclo()
+                    except Exception as e:  # tarefa de apoio nunca derruba o ciclo de e-mails
+                        logger.warning(f"[CICLO] tarefa de apoio falhou: {e}")
 
                 logger.info(
                     f"[AGUARDA] Aguardando {self.intervalo_checagem}s até próxima verificação..."

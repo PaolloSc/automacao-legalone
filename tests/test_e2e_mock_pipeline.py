@@ -90,12 +90,16 @@ def test_processar_email_todos_os_tipos_sem_crash(monkeypatch):
         assert bot.legalone.chamadas[0]["cnj"] == payload["cnj"]
 
 
-def test_cadastro_inicial_sem_contrato_de_honorarios_nao_cadastra(monkeypatch):
+def test_cadastro_inicial_sem_contrato_cadastra_com_provisorio_e_registra_pendencia(monkeypatch, tmp_path):
+    """Regra de 09/12/2026 (substitui a de 28/10): 'nao sei' = Pro bono provisorio + pendencia."""
+    import contrato_pendente as cp
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "pend.json")
     bot = _montar_automacao_fake(monkeypatch)
     payload = {k: v for k, v in PAYLOADS["CADASTRO INICIAL"].items() if k != "contrato_honorarios"}
     bot.processar_email(email_data_copilot(payload))
-    assert bot.stats["processos_cadastrados"] == 0
-    assert bot.legalone.chamadas == []
+    assert bot.stats["processos_cadastrados"] == 1
+    assert bot.legalone.chamadas[0]["contrato_honorarios"] == cp.PROVISORIO
+    assert [i["cnj"] for i in cp.abertas()] == [payload["cnj"]]
 
 
 def test_email_sem_dados_do_copilot_e_ignorado(monkeypatch):

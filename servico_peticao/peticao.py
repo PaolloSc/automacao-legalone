@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import hmac
 import io
+import json
 import os
 import re
 import secrets
 import threading
 import time
+import unicodedata
 import zipfile
 from urllib.parse import unquote, urlparse
 
@@ -223,6 +225,75 @@ def buscar(codigo: str, x_api_key: str | None = Header(None)):
     return achado[1]
 
 
+# --- contratos de honorario: o robo (que tem a sessao do Legal One) envia a lista a cada ciclo
+# e o agente consulta por cliente, para o advogado ESCOLHER numa lista em vez de lembrar o numero.
+CONTRATOS_ARQ = os.environ.get("PETICAO_CONTRATOS_ARQ", "/opt/peticao/contratos.json")
+CONTRATOS_VELHOS = 30 * 60  # sem atualizar ha 30 min = robo parado, avisar
+MAX_CONTRATOS = 5000
+_CAMPOS = ("numero", "contratante_id", "contratante", "descricao", "situacao")
+_contratos: dict = {"em": 0.0, "lista": []}
+
+
+def _sem_acento(t) -> str:
+    t = unicodedata.normalize("NFKD", str(t or ""))
+    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()  # "Ltda." == "Ltda", "S/A" == "S A"
+
+
+def _carregar_contratos():
+    try:
+        with open(CONTRATOS_ARQ, encoding="utf8") as f:
+            _contratos.update(json.load(f))
+    except (OSError, ValueError):
+        pass  # primeira subida: ainda nao ha lista
+
+
+_carregar_contratos()
+
+
+@app.post("/v1/contratos")
+async def receber_contratos(request: Request, x_api_key: str | None = Header(None)):
+    exigir_chave(x_api_key)
+    try:
+        corpo = json.loads(await request.body())
+        lista = [{c: str(l.get(c) or "") for c in _CAMPOS} for l in corpo["contratos"] if l.get("numero")]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(400, "corpo esperado: {\"contratos\": [{numero, contratante_id, contratante, descricao, situacao}]}")
+    if not lista or len(lista) > MAX_CONTRATOS:
+        raise HTTPException(400, "lista vazia ou grande demais (nao substituo a lista boa por uma vazia)")
+    novo = {"em": time.time(), "lista": lista}
+    tmp = CONTRATOS_ARQ + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf8") as f:
+            json.dump(novo, f, ensure_ascii=False)
+        os.replace(tmp, CONTRATOS_ARQ)
+    except OSError:
+        pass  # sem disco o servico continua com a copia da memoria
+    _contratos.update(novo)
+    return {"recebidos": len(lista)}
+
+
+@app.get("/v1/contratos")
+def contratos_do_cliente(cliente: str = "", contratante_id: str = "", todos: bool = False,
+                         x_api_key: str | None = Header(None)):
+    exigir_chave(x_api_key)
+    nome = set(_sem_acento(cliente).split())
+    if not nome and not contratante_id:
+        raise HTTPException(400, "informe o nome do cliente")
+    achados = [c for c in _contratos["lista"]
+               if (todos or _sem_acento(c["situacao"]) == "vigente")
+               and ((contratante_id and c["contratante_id"] == contratante_id)
+                    or (nome and nome <= set(_sem_acento(c["contratante"]).split())))]
+    idade = time.time() - _contratos["em"] if _contratos["em"] else None
+    aviso = ""
+    if idade is None:
+        aviso = "A lista de contratos ainda não foi enviada pelo robô. Peça o número do contrato ao advogado."
+    elif idade > CONTRATOS_VELHOS:
+        aviso = f"Lista de contratos desatualizada (última atualização há {int(idade // 60)} min)."
+    return {"contratos": achados, "atualizada_ha_s": None if idade is None else int(idade), "aviso": aviso,
+            "contratantes": sorted({c["contratante"] for c in achados})}
+
+
 @app.get("/enviar", response_class=HTMLResponse)
 def pagina():
     return PAGINA
@@ -262,7 +333,20 @@ def swagger(base_url: str) -> dict:
             "parameters": [{"in": "path", "name": "codigo", "required": True, "type": "string",
                             "description": "Código de 6 caracteres informado pelo advogado"}],
             "responses": {"200": {"description": "Trechos", "schema": saida},
-                          "404": {"description": "Código não encontrado ou vencido"}}}}}}
+                          "404": {"description": "Código não encontrado ou vencido"}}}},
+        "/v1/contratos": {"get": {
+            "operationId": "ListarContratosDoCliente", "summary": "Listar contratos de honorário do cliente",
+            "description": "Use depois de extrair o cliente da petição. Mostre ao advogado os contratos vigentes "
+                           "(número e descrição) para ele ESCOLHER; nunca escolha sozinho. Ofereça também "
+                           "'outro' e 'não sei'. Se 'aviso' vier preenchido, mostre ao advogado.",
+            "parameters": [{"in": "query", "name": "cliente", "required": True, "type": "string",
+                            "description": "Nome do cliente como está na petição"}],
+            "responses": {"200": {"description": "Contratos vigentes do cliente", "schema": {
+                "type": "object", "properties": {
+                    "contratos": {"type": "array", "items": {"type": "object", "properties": {
+                        "numero": {"type": "string"}, "contratante": {"type": "string"},
+                        "descricao": {"type": "string"}, "situacao": {"type": "string"}}}},
+                    "aviso": {"type": "string"}}}}}}}}}
 
 
 PAGINA = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">

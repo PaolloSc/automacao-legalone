@@ -64,3 +64,4 @@ automacao.lock
 
 # Worktrees isolados de sessao
 .worktrees/
+pendencias_contrato.json

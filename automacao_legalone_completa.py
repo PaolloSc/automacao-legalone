@@ -904,18 +904,15 @@ class AutomacaoLegalOne:
                 dados_processo['classificacao_ia'] = classificacao_ia
             # -------------------------------------
 
-            # Contrato de honorario e' obrigatorio no cadastro inicial (regra do
-            # escritorio, 28/10/2026): sem ele nao cadastra — nada de chutar
-            # 'Pro Bono' ou aceitar a auto-sugestao do LegalOne.
+            # Contrato de honorario no cadastro inicial: se o advogado nao soube, cadastra com o
+            # contrato coringa (Pro bono) e fica PENDENTE ate o Financeiro informar o certo
+            # (contrato_pendente.py; regra do usuario, 09/12/2026, substitui a de 28/10).
             if self._falta_contrato_honorarios(dados_processo, tipo_tarefa):
-                self.stats['erros'] += 1
-                motivo = ("Contrato de honorários não informado nos dados do pedido — obrigatório "
-                          "no cadastro inicial. Informe o contrato do cliente e reenvie.")
-                logger.error(f"\n[ERRO] {motivo}")
-                email_data.update(_erro=motivo[:300], _definitivo=True)  # dado errado: repetir nao adianta
-                self.salvar_log_erro(email_data, {**dados_processo, 'motivo_falha_legalone': motivo})
-                self._pedir_contrato_ao_financeiro(dados_processo)
-                return
+                from contrato_pendente import PROVISORIO
+                dados_processo['contrato_honorarios'] = PROVISORIO
+                dados_processo['negociacao_contrato'] = PROVISORIO
+                dados_processo['_contrato_provisorio'] = True
+                logger.warning(f"[CONTRATO] Sem contrato no pedido: cadastrando com o provisorio {PROVISORIO} (pendente).")
 
             # Modo manual: pede confirmação
             if not self.config['modo_automatico']:
@@ -1079,6 +1076,13 @@ class AutomacaoLegalOne:
                         self.legalone.criar_tarefas_pos_cadastro(dados_processo)
                     except Exception as _e_tarefa:
                         logger.warning(f"[TAREFA] Falha ao criar tarefas de revisao/aviso: {_e_tarefa}")
+                    if dados_processo.get('_contrato_provisorio'):
+                        try:
+                            from contrato_pendente import registrar
+                            registrar(dados_processo)
+                            self._pedir_contrato_ao_financeiro(dados_processo)
+                        except Exception as _e_pend:
+                            logger.warning(f"[CONTRATO] Falha ao registrar a pendencia: {_e_pend}")
                     try:
                         self._avisar_canal_cadastro(dados_processo)
                     except Exception as _e_aviso:
@@ -1305,8 +1309,9 @@ class AutomacaoLegalOne:
         advogado = dados_processo.get('advogado') or 'N/A'
         # O fluxo so repassa 'texto' ao Teams (sem expressoes la): a mensagem nasce aqui.
         texto = (f"Pedido de contrato de honorários. Processo {cnj} · Cliente {cliente} · "
-                 f"Advogado: {advogado}. O contrato não foi informado no pedido; pode informar o número "
-                 "(formato Hon - 0000080/001) ao advogado? Ele reenvia pelo Extrator.")
+                 f"Advogado: {advogado}. O contrato não foi informado no pedido: o processo foi cadastrado com o "
+                 "contrato provisório Hon - 0000080/001 (pro bono). Qual é o contrato correto? "
+                 "Informe o número (formato Hon - 0000080/001) para corrigirmos no processo.")
         try:
             resp = requests.post(url, json={'texto': texto}, timeout=30)
             nivel = logging.WARNING if resp.status_code >= 300 else logging.INFO
@@ -1634,6 +1639,13 @@ class AutomacaoLegalOne:
             logger.info(f"{formatter._get_separator('=', 80)}")
             logger.info(f"\n{formatter.SYMBOLS['info']} Pressione Ctrl+C para parar\n")
 
+            from contratos_export import exportar_se_vencido
+            def _pagina_ja_logada():
+                # Nunca abre navegador nem faz login so para exportar: usa a sessao se ja houver uma.
+                pg = self.legalone.page
+                return pg if pg and not pg.is_closed() and not self.legalone._pagina_e_login() else None
+
+            self.monitor_outlook.ao_ciclo = lambda: exportar_se_vencido(_pagina_ja_logada)
             self.monitor_outlook.monitorar_continuamente(self.processar_email)
 
         except KeyboardInterrupt:

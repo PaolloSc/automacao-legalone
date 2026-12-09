@@ -163,3 +163,46 @@ def test_travas_da_pagina_aberta(monkeypatch):
     finally:
         peticao._ocupado.release()
     assert cli.post("/enviar", content=pequeno, headers={"Content-Length": str(10**9)}).status_code in (413, 400)
+
+
+def test_contratos_robo_envia_e_agente_consulta_por_cliente(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("PETICAO_API_KEY", "k" * 48)
+    monkeypatch.setattr(peticao, "CONTRATOS_ARQ", str(tmp_path / "c.json"))
+    monkeypatch.setattr(peticao, "_contratos", {"em": 0.0, "lista": []})
+    cli, h = TestClient(peticao.app), {"X-API-Key": "k" * 48}
+    assert cli.get("/v1/contratos?cliente=Zirtam").status_code == 401
+    assert "ainda não foi enviada" in cli.get("/v1/contratos?cliente=Zirtam", headers=h).json()["aviso"]
+    lista = [
+        {"numero": "Hon - 0000030/001", "contratante_id": "7", "contratante": "Zirtam Industrial Ltda.",
+         "descricao": "Contencioso", "situacao": "Vigente"},
+        {"numero": "Hon - 0000030/002", "contratante_id": "7", "contratante": "Zirtam Industrial Ltda.",
+         "descricao": "Esporádico", "situacao": "Vigente"},
+        {"numero": "Hon - 0000030/003", "contratante_id": "7", "contratante": "Zirtam Industrial Ltda.",
+         "descricao": "Antigo", "situacao": "Encerrado"},
+        {"numero": "Hon - 0000031/001", "contratante_id": "8", "contratante": "Construtora Você Ltda.",
+         "descricao": "x", "situacao": "Vigente"}]
+    assert cli.post("/v1/contratos", json={"contratos": lista}).status_code == 401
+    assert cli.post("/v1/contratos", json={"contratos": lista}, headers=h).json() == {"recebidos": 4}
+    r = cli.get("/v1/contratos", params={"cliente": "zirtam industrial"}, headers=h).json()
+    assert [c["numero"] for c in r["contratos"]] == ["Hon - 0000030/001", "Hon - 0000030/002"]  # so vigentes
+    assert not r["aviso"] and r["contratantes"] == ["Zirtam Industrial Ltda."]
+    assert cli.get("/v1/contratos", params={"cliente": "voce"}, headers=h).json()["contratos"][0]["numero"] == "Hon - 0000031/001"
+    # pontuacao do nome na petição nao pode impedir o achado ("Ltda" x "Ltda.")
+    r = cli.get("/v1/contratos", params={"cliente": "ZIRTAM Industrial LTDA"}, headers=h).json()
+    assert len(r["contratos"]) == 2
+    assert len(cli.get("/v1/contratos", params={"cliente": "Zirtam", "todos": "true"}, headers=h).json()["contratos"]) == 3
+    assert cli.get("/v1/contratos", params={"cliente": "inexistente"}, headers=h).json()["contratos"] == []
+    # lista vazia ou lixo nao apaga a lista boa
+    assert cli.post("/v1/contratos", json={"contratos": []}, headers=h).status_code == 400
+    assert cli.post("/v1/contratos", content=b"nao e json", headers=h).status_code == 400
+    assert len(peticao._contratos["lista"]) == 4
+    # robo parado ha mais de 30 min: o agente e avisado
+    peticao._contratos["em"] -= 3600
+    assert "desatualizada" in cli.get("/v1/contratos?cliente=Zirtam", headers=h).json()["aviso"]
+    # sobrevive a reinicio: le do arquivo
+    monkeypatch.setattr(peticao, "_contratos", {"em": 0.0, "lista": []})
+    peticao._carregar_contratos()
+    assert len(peticao._contratos["lista"]) == 4
+    op = cli.get("/connector.json").json()["paths"]["/v1/contratos"]["get"]["operationId"]
+    assert op == "ListarContratosDoCliente"
