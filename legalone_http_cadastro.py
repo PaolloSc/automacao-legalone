@@ -359,7 +359,8 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
                     "erro": "Processo ja existe no Legal One"}
 
         contrato = dados.get("contrato_honorarios") or dados.get("negociacao_contrato") or ""
-        r = page.context.request.get(LOOKUP_CONTRATO, params={"term": contrato, "pageSize": "20"})
+        r = page.context.request.get(LOOKUP_CONTRATO, params={"term": contrato, "pageSize": "20"},
+                                    headers={"X-Requested-With": "XMLHttpRequest"})  # sem ele volta HTML
         rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
         cli = _participante(payload, "Customer").get("contactId")
         contrato_row = escolher_contrato(rows, contrato, cli)
@@ -555,3 +556,163 @@ def criar_tarefa_http(page, cnj: str, descricao: str, inicio: str, conclusao: st
     except Exception as e:
         logger.exception("[HTTP] Falha na tarefa CNJ=%s", cnj)
         return {"estado": "INCERTO" if enviado else "FALHOU_ANTES", "erro": f"{type(e).__name__}: {e}"}
+
+
+# ---------- Arquivamento completo via form HTTP (/processos/Processos/Edit/{id}) ----------
+
+LOOKUP_STATUS = BASE + "/config/StatusProcesso/LookupStatus"
+LOOKUP_FASE = BASE + "/config/FaseProcesso/LookupFase"
+LOOKUP_TIPO_RESULTADO = BASE + "/config/TipoResultado/LookupTipoResultado"
+LOOKUP_RESULTADO = BASE + "/config/Resultados/LookupResultado"
+LOOKUP_MOTIVO_RESULTADO = BASE + "/config/ReasonForResult/LookupReasonForResult"
+
+# Classificacao individual de pedidos exige a grade de pedidos na tela:
+# se presente, a operacao inteira vai pelo navegador (Regra 3).
+CAMPOS_ARQUIVAMENTO_SO_NAVEGADOR = (
+    "situacao_pedido",
+    "valor_deferido_por_pedido",
+    "valor_total_deferido",
+)
+
+JS_FILL_ALTERACAO = """(v) => {
+  const faltou = [];
+  for (const [k, val] of Object.entries(v.campos || {})) {
+    const e = document.querySelector(`[name="${k}"]`);
+    if (e) e.value = val; else faltou.push(k);
+  }
+  if (v.encerrado === true) {
+    const cb = document.querySelector('input[type="checkbox"][name="IsEncerrado"], #IsEncerrado');
+    if (cb) {
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change', {bubbles: true}));
+    } else {
+      faltou.push('IsEncerrado');
+    }
+  }
+  return faltou;
+}"""
+
+
+def _lookup_id_tela(page, url: str, texto: str) -> str | None:
+    """Consulta um lookup da tela classica e retorna o Id do item com nome exato."""
+    alvo = _norm(texto)
+    if not alvo:
+        return None
+    r = page.context.request.get(
+        url,
+        params={"term": texto, "pageSize": "50"},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
+    for row in rows:
+        rotulo = row.get("Value") or row.get("Text") or row.get("Name") or row.get("Descricao")
+        if _norm(rotulo) == alvo and row.get("Id") is not None:
+            return str(row["Id"])
+    return None
+
+
+def arquivar_processo_http(page, dados: dict, cad_api,
+                           _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
+                           _sleep=None) -> dict:
+    """Arquiva processo existente via form interno (/processos/Processos/Edit/{id}),
+    marcando IsEncerrado=true e conferindo closed==True via GET /Lawsuits/{id}.
+    Devolve {sucesso, estado, id, pasta, erro}."""
+    import time as _time
+    from legalone_api_payload import _achatar_dados, _tem_valor
+
+    dormir = _sleep or _time.sleep
+    d = _achatar_dados(dados or {})
+    client, cnj = cad_api.client, str(d.get("cnj") or "")
+
+    # Regra 3: classificacao por pedido exige a tela (nao perde dados silenciosamente).
+    for campo in CAMPOS_ARQUIVAMENTO_SO_NAVEGADOR:
+        if _tem_valor(d.get(campo)):
+            return {"sucesso": False, "estado": "NAO_SE_APLICA", "id": None, "pasta": None,
+                    "erro": f"Arquivamento com '{campo}' exige grade de pedidos na tela"}
+
+    enviado = False
+    try:
+        proc = buscar_processo(client, cnj)
+        proc_id = proc.get("id")
+        if not proc_id:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Processo {cnj} nao encontrado na API para arquivamento"}
+
+        resolver = cad_api.resolver
+        status_id = (resolver.resolve_status("Arquivado") if hasattr(resolver, "resolve_status") else None)
+        if not status_id:
+            status_id = _lookup_id_tela(page, LOOKUP_STATUS, "Arquivado")
+        if not status_id:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": "Status 'Arquivado' nao resolvido"}
+
+        campos: dict[str, str] = {"StatusId": str(status_id)}
+
+        fase_id = (resolver.resolve_phase("Arquivado") if hasattr(resolver, "resolve_phase") else None)
+        if not fase_id:
+            fase_id = _lookup_id_tela(page, LOOKUP_FASE, "Arquivado")
+        if fase_id:
+            campos["FaseId"] = str(fase_id)
+
+        # Previsao e resultado (quando informados)
+        for chave_br, campo_form, fn_res, url_lk in (
+            ("tipo_resultado", "TipoResultadoId", "resolve_result_type", LOOKUP_TIPO_RESULTADO),
+            ("resultado", "ResultadoId", "resolve_result", LOOKUP_RESULTADO),
+            ("motivo_resultado", "MotivoResultadoId", None, LOOKUP_MOTIVO_RESULTADO),
+        ):
+            val = d.get(chave_br)
+            if _tem_valor(val):
+                rid = (getattr(resolver, fn_res)(val) if fn_res and hasattr(resolver, fn_res) else None)
+                if not rid:
+                    rid = _lookup_id_tela(page, url_lk, str(val))
+                if not rid:
+                    return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                            "erro": f"Campo '{chave_br}'={val!r} nao resolvido para arquivamento HTTP"}
+                campos[campo_form] = str(rid)
+
+        # Datas (a data de arquivamento responde por baixa e encerramento)
+        data_arq = d.get("data_arquivamento") or d.get("data_encerramento")
+        if _tem_valor(data_arq):
+            campos["DataBaixa"] = str(data_arq).strip()
+            campos["DataEncerramento"] = str(data_arq).strip()
+        if _tem_valor(d.get("data_resultado") or d.get("data_julgamento")):
+            campos["DataResultado"] = str(d.get("data_resultado") or d.get("data_julgamento")).strip()
+        if _tem_valor(d.get("data_sentenca")):
+            campos["DataSentenca"] = str(d.get("data_sentenca")).strip()
+        if _tem_valor(d.get("motivo_encerramento")):
+            campos["MotivoEncerramento"] = str(d.get("motivo_encerramento")).strip()
+
+        edit_url = f"{EDIT_URL}/{proc_id}"
+        page.goto(edit_url, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector("#IsEncerrado", state="attached", timeout=60000)
+        faltou = page.evaluate(JS_FILL_ALTERACAO, {"campos": campos, "encerrado": True})
+        if faltou:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": f"Form de alteracao mudou, campos ausentes: {faltou}"}
+
+        body = page.evaluate(JS_SERIALIZE)
+        enviado = True
+        resp = page.context.request.post(edit_url, data=body, headers={
+            "Content-Type": "application/x-www-form-urlencoded", "Referer": edit_url})
+        erros = erros_da_resposta(resp.text())
+        atrasos = (0.0,) if erros else (_atrasos_pos_post or (0.0,))
+        lido = {}
+        for espera in atrasos:
+            if espera and espera > 0:
+                dormir(espera)
+            lido = client.get_json(f"Lawsuits/{proc_id}", {"$select": "id,folder,closed,statusId,closingDate"}) or {}
+            if lido.get("closed") is True:
+                logger.info("[HTTP] Processo %s arquivado (closed=True)", proc_id)
+                return {
+                    "sucesso": True, "estado": "OK", "id": proc_id,
+                    "pasta": lido.get("folder") or proc.get("folder"), "erro": None,
+                }
+        if erros:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": "Form nao arquivou o processo: " + "; ".join(erros)}
+        return {"sucesso": False, "estado": "INCERTO", "id": proc_id, "pasta": proc.get("folder"),
+                "erro": f"Arquivamento enviado (HTTP {resp.status}), mas API nao confirmou closed=True"}
+    except Exception as e:
+        logger.exception("[HTTP] Falha no arquivamento CNJ=%s", cnj)
+        return {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
+                "id": None, "pasta": None, "erro": f"{type(e).__name__}: {e}"}
