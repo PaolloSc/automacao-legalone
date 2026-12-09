@@ -1019,6 +1019,22 @@ class AutomacaoLegalOne:
                     erro=rh.get("erro"), conferido_api=(est == EstadoCanal.OK),
                 )
 
+            def _canal_http_recurso(d):
+                if not api_client:
+                    return ResultadoCanal(estado=EstadoCanal.NAO_SE_APLICA, canal="http",
+                                          erro="API nao configurada")
+                if not self.legalone.garantir_sessao_ativa():
+                    return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="http",
+                                          erro="Sessao headless indisponivel")
+                from legalone_http_cadastro import cadastrar_recurso_http
+                rh = cadastrar_recurso_http(self.legalone.page, d, self._get_cad_api())
+                est = EstadoCanal(rh.get("estado") or ("OK" if rh["sucesso"] else "FALHOU_ANTES"))
+                avisos = [rh["aviso"]] if rh.get("aviso") else []
+                return ResultadoCanal(
+                    estado=est, canal="http", id=rh.get("id"), pasta=rh.get("pasta"),
+                    erro=rh.get("erro"), avisos=avisos, conferido_api=(est == EstadoCanal.OK),
+                )
+
             def _canal_navegador(d):
                 ok_nav = bool(self.legalone.cadastrar_processo(d))
                 if ok_nav:
@@ -1036,6 +1052,8 @@ class AutomacaoLegalOne:
                 cadeia.append(("http", _canal_http_decisao))
             elif tipo_tarefa == "ARQUIVAMENTO" and api_client is not None:
                 cadeia.append(("http", _canal_http_arquivamento))
+            elif tipo_tarefa == "RECURSO_CIVEL" and api_client is not None:
+                cadeia.append(("http", _canal_http_recurso))
             cadeia.append(("navegador", _canal_navegador))
 
             res_canal = executar_operacao(tipo_tarefa, dados_processo, canais=cadeia, client=api_client)

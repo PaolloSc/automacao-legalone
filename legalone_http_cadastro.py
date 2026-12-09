@@ -862,3 +862,151 @@ def registrar_decisao_http(page, dados: dict, cad_api,
         logger.exception("[HTTP] Falha na decisao CNJ=%s", cnj)
         return {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
                 "id": None, "pasta": None, "erro": f"{type(e).__name__}: {e}"}
+
+
+# ---------- Novo Recurso via form HTTP (/processos/recursos/create -> /processos/Recursos/Edit) ----------
+
+RECURSO_CREATE_URL = BASE + "/processos/recursos/create"
+RECURSO_EDIT_URL = BASE + "/processos/Recursos/Edit"
+LOOKUP_TIPO_RECURSO = BASE + "/config/AcoesRecursosIncidentesProcesso/LookupTipoAcaoRecInc?idTipo=1"
+PATCH_RECURSO_CAPA = ("title", "actionTypeId", "distributionDate", "oldNumber")
+PATCH_RECURSO_LOCAL = (
+    "courtId", "justiceId", "levelId", "stateId", "cityId",
+    "jurisdictionId", "courtPanel", "courtPanelNumberText", "procedure",
+)
+
+
+def buscar_recurso(client, cnj_recurso: str, related_lawsuit_id: int | None = None) -> dict:
+    """Consulta Appeals pelo CNJ do recurso; prefere o vinculado ao processo de origem."""
+    if not cnj_recurso:
+        return {}
+    safe = str(cnj_recurso).replace("'", "''")
+    r = client.get_json("Appeals", {
+        "$filter": f"identifierNumber eq '{safe}'",
+        "$select": "id,folder,identifierNumber,relatedLitigationId",
+        "$top": "10",
+    }) or {}
+    rows = r.get("value") or []
+    if related_lawsuit_id is not None:
+        for row in rows:
+            if row.get("relatedLitigationId") == related_lawsuit_id:
+                return row
+    return rows[0] if rows else {}
+
+
+def completar_recurso_pela_api(client, novo_id, payload: dict) -> list[str]:
+    """PATCH de capa e localizacao do recurso recem-criado via API oficial."""
+    avisos = []
+    for nome, chaves in (("capa", PATCH_RECURSO_CAPA), ("local", PATCH_RECURSO_LOCAL)):
+        parte = {k: payload[k] for k in chaves if k in payload}
+        if not parte:
+            continue
+        status, body = client.patch_json(f"Appeals/{novo_id}", parte)
+        if not 200 <= status < 300:
+            avisos.append(f"Recurso criado, mas PATCH {nome} {sorted(parte)} falhou: HTTP {status} {str(body)[:250]}")
+    return avisos
+
+
+def cadastrar_recurso_http(page, dados: dict, cad_api,
+                           _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
+                           _sleep=None) -> dict:
+    """Cria novo recurso vinculado ao processo de origem via form interno
+    (/processos/recursos/create?MatterLinkId={id}&MatterId={id} -> POST /processos/Recursos/Edit),
+    resolvendo Areas (centro de custo) e conferindo em GET /Appeals.
+    Devolve {sucesso, estado, id, pasta, erro}."""
+    import time as _time
+    from legalone_api_payload import _achatar_dados, _tem_valor, build_appeal_payload
+
+    dormir = _sleep or _time.sleep
+    d = _achatar_dados(dados or {})
+    client = cad_api.client
+
+    cnj_origem = str(d.get("cnj_origem") or d.get("vinculo") or d.get("cnj") or "").strip()
+    cnj_recurso = str(d.get("cnj_recurso") or d.get("numero_recurso") or d.get("cnj") or "").strip()
+    if not cnj_origem or not cnj_recurso:
+        return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                "erro": "CNJ de origem ou do recurso ausente"}
+
+    enviado = False
+    try:
+        origem = buscar_processo(client, cnj_origem)
+        origem_id = origem.get("id")
+        if not origem_id:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Processo de origem {cnj_origem} nao encontrado na API"}
+
+        # Anti-duplicata antes de abrir o form
+        if buscar_recurso(client, cnj_recurso, origem_id):
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Recurso {cnj_recurso} ja existe no Legal One"}
+
+        natureza = _norm(d.get("natureza"))
+        area = next((a for radical, a in AREA_POR_NATUREZA.items() if radical in natureza), None)
+        if not area:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Natureza sem centro de custo conhecido para recurso: {d.get('natureza')!r}"}
+
+        payload = {}
+        try:
+            payload = build_appeal_payload(
+                {**d, "cnj": cnj_recurso},
+                cad_api.resolver,
+                related_lawsuit_id=origem_id,
+                pedidos=cad_api._extrair_pedidos(d) if hasattr(cad_api, "_extrair_pedidos") else [],
+                default_status_id=getattr(cad_api, "default_status_id", None),
+                default_office_id=getattr(cad_api, "default_office_id", None),
+            )
+        except Exception:
+            payload = {}
+
+        campos: dict[str, str] = {
+            "NumeroCNJ": cnj_recurso,
+            **CUSTOM_FIELDS_FORM,
+        }
+        if _tem_valor(d.get("data_distribuicao")):
+            campos["DataDistribuicao"] = str(d["data_distribuicao"]).strip()
+        num_turma = d.get("numero_turma") or d.get("numero_vara")
+        if _tem_valor(num_turma):
+            campos["NumeroVaraTurma"] = str(num_turma).strip()
+        if _tem_valor(d.get("observacoes")):
+            campos["Observacoes"] = str(d["observacoes"]).strip()
+
+        create_url = f"{RECURSO_CREATE_URL}?MatterLinkId={origem_id}&MatterId={origem_id}"
+        page.goto(create_url, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector('[name="NumeroCNJ"]', state="attached", timeout=60000)
+        faltou = page.evaluate(JS_FILL, {"campos": campos, "area": str(area)})
+        if faltou:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Form de recurso mudou, campos ausentes: {faltou}"}
+
+        body = page.evaluate(JS_SERIALIZE)
+        enviado = True
+        resp = page.context.request.post(RECURSO_EDIT_URL, data=body, headers={
+            "Content-Type": "application/x-www-form-urlencoded", "Referer": create_url})
+        erros = erros_da_resposta(resp.text())
+        atrasos = (0.0,) if erros else (_atrasos_pos_post or (0.0,))
+        criado = {}
+        for espera in atrasos:
+            if espera and espera > 0:
+                dormir(espera)
+            criado = buscar_recurso(client, cnj_recurso, origem_id)
+            if criado.get("id"):
+                break
+        novo_id = criado.get("id")
+        if not novo_id:
+            if erros:
+                return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                        "erro": "Form nao criou o recurso: " + "; ".join(erros)}
+            return {"sucesso": False, "estado": "INCERTO", "id": None, "pasta": None,
+                    "erro": f"Recurso enviado (HTTP {resp.status}), mas API nao confirmou criacao"}
+    except Exception as e:
+        logger.exception("[HTTP] Falha no recurso CNJ=%s", cnj_recurso)
+        return {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
+                "id": None, "pasta": None, "erro": f"{type(e).__name__}: {e}"}
+
+    logger.info("[HTTP] Recurso criado id=%s (vinculo processo %s)", novo_id, origem_id)
+    resultado = {"sucesso": True, "estado": "OK", "id": novo_id, "pasta": criado.get("folder"), "erro": None}
+    avisos = completar_recurso_pela_api(client, novo_id, payload)
+    if avisos:
+        resultado["aviso"] = " | ".join(avisos)
+    return resultado
