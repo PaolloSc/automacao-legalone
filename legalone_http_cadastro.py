@@ -716,3 +716,149 @@ def arquivar_processo_http(page, dados: dict, cad_api,
         logger.exception("[HTTP] Falha no arquivamento CNJ=%s", cnj)
         return {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
                 "id": None, "pasta": None, "erro": f"{type(e).__name__}: {e}"}
+
+
+# ---------- Decisao via form HTTP (/processos/Processos/Edit/{id}) ----------
+
+LOOKUP_RISCO = BASE + "/config/Riscos/LookupRisco"
+
+# Campos de DECISAO que exigem grade de pedidos ou controles especificos na tela.
+CAMPOS_DECISAO_HTTP_SO_NAVEGADOR = (
+    "situacao_pedido",
+    "valor_deferido_por_pedido",
+    "valor_total_deferido",
+    "terceirizacao_1",
+    "terceirizacao_2",
+    "pejotizacao",
+    "cobranca_honorarios_sucumbenciais",
+    "cobranca_honorarios_contratuais_exito",
+    "houve_interposicao_recurso",
+    "parte_recorrente",
+    "custas",
+    "motivo",
+)
+
+
+def _decisao_confirmada(lido: dict, esperados: dict[str, int | str]) -> bool:
+    """Confere na leitura GET /Lawsuits/{id} se os campos-chave da decisao gravaram."""
+    if not lido or not lido.get("id"):
+        return False
+    for chave, alvo in esperados.items():
+        if chave in ("result", "resultType", "resultReason", "risk"):
+            obj = lido.get(chave)
+            if not isinstance(obj, dict) or str(obj.get("id")) != str(alvo):
+                return False
+        elif chave == "phaseId":
+            if str(lido.get("phaseId")) != str(alvo):
+                return False
+        elif chave in ("resultDate", "decisionDate"):
+            if not lido.get(chave):
+                return False
+    return True
+
+
+def registrar_decisao_http(page, dados: dict, cad_api,
+                           _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
+                           _sleep=None) -> dict:
+    """Registra decisao via form interno (/processos/Processos/Edit/{id}), cobrindo
+    motivo_resultado e justificativas de honorarios que o PATCH da API nao cobre.
+    Devolve {sucesso, estado, id, pasta, erro}."""
+    import time as _time
+    from legalone_api_payload import _achatar_dados, _tem_valor
+
+    dormir = _sleep or _time.sleep
+    d = _achatar_dados(dados or {})
+    client, cnj = cad_api.client, str(d.get("cnj") or "")
+
+    for campo in CAMPOS_DECISAO_HTTP_SO_NAVEGADOR:
+        if _tem_valor(d.get(campo)):
+            return {"sucesso": False, "estado": "NAO_SE_APLICA", "id": None, "pasta": None,
+                    "erro": f"Decisao com '{campo}' exige tela completa (navegador)"}
+
+    enviado = False
+    try:
+        proc = buscar_processo(client, cnj)
+        proc_id = proc.get("id")
+        if not proc_id:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Processo {cnj} nao encontrado na API para decisao"}
+
+        resolver = cad_api.resolver
+        campos: dict[str, str] = {}
+        esperados: dict[str, int | str] = {}
+
+        for chave_br, campo_form, chave_api, fn_res, url_lk in (
+            ("tipo_resultado", "TipoResultadoId", "resultType", "resolve_result_type", LOOKUP_TIPO_RESULTADO),
+            ("resultado", "ResultadoId", "result", "resolve_result", LOOKUP_RESULTADO),
+            ("motivo_resultado", "MotivoResultadoId", "resultReason", None, LOOKUP_MOTIVO_RESULTADO),
+            ("risco", "RiscoId", "risk", "resolve_risk", LOOKUP_RISCO),
+            ("fase", "FaseId", "phaseId", "resolve_phase", LOOKUP_FASE),
+        ):
+            val = d.get(chave_br)
+            if _tem_valor(val):
+                rid = (getattr(resolver, fn_res)(val) if fn_res and hasattr(resolver, fn_res) else None)
+                if not rid:
+                    rid = _lookup_id_tela(page, url_lk, str(val))
+                if not rid:
+                    return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                            "erro": f"Campo '{chave_br}'={val!r} nao resolvido para decisao HTTP"}
+                campos[campo_form] = str(rid)
+                esperados[chave_api] = str(rid)
+
+        if _tem_valor(d.get("data_resultado") or d.get("data_julgamento")):
+            campos["DataResultado"] = str(d.get("data_resultado") or d.get("data_julgamento")).strip()
+            esperados["resultDate"] = campos["DataResultado"]
+        if _tem_valor(d.get("data_sentenca")):
+            campos["DataSentenca"] = str(d.get("data_sentenca")).strip()
+            esperados["decisionDate"] = campos["DataSentenca"]
+        if _tem_valor(d.get("valor_acordo_condenacao")):
+            campos["ValorAcordoCondenacao.Value"] = str(d["valor_acordo_condenacao"]).strip()
+        if _tem_valor(d.get("valor_honorarios")):
+            campos["ValorHonorarios.Value"] = str(d["valor_honorarios"]).strip()
+        if _tem_valor(d.get("justificativa_nao_cobranca_honorarios_sucumbenciais")):
+            campos[f"JustifiqueANaoCobrancaDeHonorariosSucumbenciais_ProcessoEntitySchema_p3665_o{proc_id}"] = str(
+                d["justificativa_nao_cobranca_honorarios_sucumbenciais"]).strip()
+        if _tem_valor(d.get("justificativa_nao_cobranca_honorarios_contratuais")):
+            campos[f"JustifiqueANaoCobrancaDeHonorariosContratuaisDeExito_ProcessoEntitySchema_p3667_o{proc_id}"] = str(
+                d["justificativa_nao_cobranca_honorarios_contratuais"]).strip()
+
+        if not campos:
+            return {"sucesso": False, "estado": "NAO_SE_APLICA", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": "Nenhum campo de decisao preenchido para alteracao HTTP"}
+
+        edit_url = f"{EDIT_URL}/{proc_id}"
+        page.goto(edit_url, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector('[name="NumeroCNJ"]', state="attached", timeout=60000)
+        faltou = page.evaluate(JS_FILL_ALTERACAO, {"campos": campos, "encerrado": False})
+        if faltou:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": f"Form de alteracao mudou, campos ausentes: {faltou}"}
+
+        body = page.evaluate(JS_SERIALIZE)
+        enviado = True
+        resp = page.context.request.post(edit_url, data=body, headers={
+            "Content-Type": "application/x-www-form-urlencoded", "Referer": edit_url})
+        erros = erros_da_resposta(resp.text())
+        atrasos = (0.0,) if erros else (_atrasos_pos_post or (0.0,))
+        select_campos = "id,folder,result,resultType,resultReason,resultDate,decisionDate,risk,phaseId"
+        for espera in atrasos:
+            if espera and espera > 0:
+                dormir(espera)
+            lido = client.get_json(f"Lawsuits/{proc_id}", {"$select": select_campos}) or {}
+            if (not esperados and not erros and resp.status in (200, 302)) or (
+                esperados and _decisao_confirmada(lido, esperados)
+            ):
+                logger.info("[HTTP] Decisao registrada no processo %s", proc_id)
+                return {
+                    "sucesso": True, "estado": "OK", "id": proc_id,
+                    "pasta": lido.get("folder") or proc.get("folder"), "erro": None,
+                }
+        if erros:
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": proc_id, "pasta": proc.get("folder"),
+                    "erro": "Form nao gravou decisao: " + "; ".join(erros)}
+        return {"sucesso": False, "estado": "INCERTO", "id": proc_id, "pasta": proc.get("folder"),
+                "erro": f"Decisao enviada (HTTP {resp.status}), mas API nao confirmou os campos gravados"}
+    except Exception as e:
+        logger.exception("[HTTP] Falha na decisao CNJ=%s", cnj)
+        return {"sucesso": False, "estado": "INCERTO" if enviado else "FALHOU_ANTES",
+                "id": None, "pasta": None, "erro": f"{type(e).__name__}: {e}"}

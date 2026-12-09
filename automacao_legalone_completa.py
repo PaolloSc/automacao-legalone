@@ -989,6 +989,21 @@ class AutomacaoLegalOne:
                 est = EstadoCanal(ra.get("estado") or "FALHOU_ANTES")
                 return ResultadoCanal(estado=est, canal="api", erro=ra.get("erro"))
 
+            def _canal_http_decisao(d):
+                if not api_client:
+                    return ResultadoCanal(estado=EstadoCanal.NAO_SE_APLICA, canal="http",
+                                          erro="API nao configurada")
+                if not self.legalone.garantir_sessao_ativa():
+                    return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="http",
+                                          erro="Sessao headless indisponivel")
+                from legalone_http_cadastro import registrar_decisao_http
+                rh = registrar_decisao_http(self.legalone.page, d, self._get_cad_api())
+                est = EstadoCanal(rh.get("estado") or ("OK" if rh["sucesso"] else "FALHOU_ANTES"))
+                return ResultadoCanal(
+                    estado=est, canal="http", id=rh.get("id"), pasta=rh.get("pasta"),
+                    erro=rh.get("erro"), conferido_api=(est == EstadoCanal.OK),
+                )
+
             def _canal_http_arquivamento(d):
                 if not api_client:
                     return ResultadoCanal(estado=EstadoCanal.NAO_SE_APLICA, canal="http",
@@ -1018,6 +1033,7 @@ class AutomacaoLegalOne:
                 cadeia.append(("api", _canal_api))
             elif tipo_tarefa == "DECISAO" and api_client is not None:
                 cadeia.append(("api", _canal_api_decisao))
+                cadeia.append(("http", _canal_http_decisao))
             elif tipo_tarefa == "ARQUIVAMENTO" and api_client is not None:
                 cadeia.append(("http", _canal_http_arquivamento))
             cadeia.append(("navegador", _canal_navegador))
