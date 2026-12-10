@@ -1707,7 +1707,11 @@ class AutomacaoLegalOne:
             def _ao_ciclo():
                 exportar_se_vencido(_pagina_ja_logada)
                 from contrato_pendente import corrigir_respondidas
-                corrigir_respondidas(_pagina_ja_logada, self._get_cad_api().client)  # so age com resposta do Financeiro
+                def _pagina_para_corrigir():
+                    # So e' chamada quando ha pendencia RESPONDIDA: ai pode abrir o navegador e logar.
+                    return self.legalone.page if self.legalone.garantir_sessao_ativa() else None
+
+                corrigir_respondidas(_pagina_para_corrigir, self._get_cad_api().client)
 
             self.monitor_outlook.ao_ciclo = _ao_ciclo
             self.monitor_outlook.monitorar_continuamente(self.processar_email)

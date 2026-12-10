@@ -4,6 +4,7 @@ Quando o advogado nao sabe o contrato, o robo cadastra com o contrato coringa e 
 pendencia. Sem esse registro um processo pode ficar 'pro bono' para sempre (e nao ser cobrado).
 """
 import json
+import re
 import os
 import time
 from pathlib import Path
@@ -56,9 +57,16 @@ def _atualizar(cnj: str, **campos) -> bool:
     return False
 
 
+def normalizar_contrato(texto: str) -> str:
+    """O Legal One nomeia 'Hon - 0000080/001'; quem responde pode digitar so '0000080/001'
+    ou 'hon 0000080/001'. Sem numero reconhecivel, devolve o texto como veio (o robo recusa)."""
+    m = re.search(r"(\d{7})\s*/\s*(\d{3})", texto or "")
+    return f"Hon - {m.group(1)}/{m.group(2)}" if m else (texto or "").strip()
+
+
 def responder(cnj: str, contrato: str) -> bool:
     """O Financeiro informou o contrato certo: a pendencia fica pronta para o robo corrigir."""
-    return _atualizar(cnj, status="respondido", contrato_correto=contrato.strip(),
+    return _atualizar(cnj, status="respondido", contrato_correto=normalizar_contrato(contrato),
                       respondido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
 
 
