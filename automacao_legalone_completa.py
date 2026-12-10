@@ -1369,7 +1369,7 @@ class AutomacaoLegalOne:
         except Exception as e:
             return False, f"Falha no Graph: {e}"
 
-    def _pedir_contrato_ao_financeiro(self, dados_processo: dict) -> None:
+    def _pedir_contrato_ao_financeiro(self, dados_processo: dict, recusado: str = '') -> None:
         """Contrato ausente: POST no fluxo 'Pedir contrato ao Financeiro' (Teams). So age com
         FLUXO_PEDIR_CONTRATO_URL; falha aqui nunca derruba nada. 1 aviso por tentativa de cadastro."""
         url = os.getenv('FLUXO_PEDIR_CONTRATO_URL')
@@ -1385,6 +1385,9 @@ class AutomacaoLegalOne:
                  f"Advogado: {advogado}. O contrato não foi informado no pedido: o processo foi cadastrado com o "
                  "contrato provisório Hon - 0000080/001 (pro bono). Qual é o contrato correto? "
                  "Informe o número (formato Hon - 0000080/001) para corrigirmos no processo.")
+        if recusado:
+            texto = (f"ATENÇÃO: o contrato informado antes foi recusado ({recusado}). "
+                     f"Confira e responda de novo. {texto}")
         try:
             resp = requests.post(url, json={'texto': texto, 'cnj': cnj, 'cliente': cliente, 'advogado': advogado}, timeout=30)
             nivel = logging.WARNING if resp.status_code >= 300 else logging.INFO
@@ -1730,7 +1733,11 @@ class AutomacaoLegalOne:
                     # So e' chamada quando ha pendencia RESPONDIDA: ai pode abrir o navegador e logar.
                     return self.legalone.page if self.legalone.garantir_sessao_ativa() else None
 
-                corrigir_respondidas(_pagina_para_corrigir, self._get_cad_api().client)
+                corrigir_respondidas(
+                    _pagina_para_corrigir, self._get_cad_api().client,
+                    avisar=lambda it, motivo: self._pedir_contrato_ao_financeiro(
+                        {'cnj': it['cnj'], 'cliente': it.get('cliente'), 'advogado': it.get('advogado')},
+                        recusado=f"{it.get('contrato_correto')}: {motivo}"))
 
             self.monitor_outlook.ao_ciclo = _ao_ciclo
             self.monitor_outlook.monitorar_continuamente(self.processar_email)

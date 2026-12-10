@@ -95,13 +95,17 @@ def test_corrigir_so_age_com_resposta_e_sessao(tmp_path, monkeypatch):
     assert [i["status"] for i in cp._ler()] == ["corrigido"] and pag.atual == "67"
 
 
-def test_contrato_de_outro_cliente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
+def test_contrato_recusado_reabre_o_pedido_e_avisa_o_financeiro(tmp_path, monkeypatch):
     monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
     cp.registrar({"cnj": "X-1", "legalone_api_id": 9196})
     cp.responder("X-1", "Hon - 0000099/001")  # nao existe no lookup
     pag = _Pagina(LINHAS, "92")
-    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 0
-    assert cp._ler()[0]["status"] == "erro" and pag.trocas == []
+    avisos = []
+    assert cp.corrigir_respondidas(lambda: pag, _Api(), avisar=lambda it, m: avisos.append((it["cnj"], m))) == 0
+    it = cp._ler()[0]
+    assert it["status"] == "pendente" and it["erro"] and pag.trocas == []  # reaberto, nada trocado
+    assert avisos and avisos[0][0] == "X-1"                                # Financeiro foi avisado
+    assert cp.respondidas() == []                                          # nao repete sozinho
 
 
 def test_resposta_digitada_sem_prefixo_vira_nome_do_contrato(tmp_path, monkeypatch):
@@ -116,7 +120,7 @@ def test_resposta_digitada_sem_prefixo_vira_nome_do_contrato(tmp_path, monkeypat
     assert cp._ler()[0]["contrato_correto"] == "Hon - 0000080/001"
 
 
-def test_processo_inexistente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
+def test_processo_inexistente_tenta_algumas_vezes_antes_de_virar_erro(tmp_path, monkeypatch):
     monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
     cp.registrar({"cnj": "X-7"})  # sem processo_id: a busca pelo CNJ nao acha
     cp.responder("X-7", "Hon - 0000060/001")
@@ -125,9 +129,12 @@ def test_processo_inexistente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
         def get_json(self, path, params=None):
             return {"value": []}
     pag = _Pagina(LINHAS, "92")
+    for _ in range(cp.MAX_TENTATIVAS_SEM_PROCESSO - 1):  # indexacao tardia: continua na fila
+        assert cp.corrigir_respondidas(lambda: pag, SemProcesso()) == 0
+        assert cp._ler()[0]["status"] == "respondido"
     assert cp.corrigir_respondidas(lambda: pag, SemProcesso()) == 0
     assert cp._ler()[0]["status"] == "erro" and pag.trocas == []
-    assert cp.respondidas() == []  # nao volta na fila
+    assert cp.respondidas() == []  # agora sim nao volta na fila
 
 
 def test_resposta_repetida_de_processo_ja_corrigido_nao_refaz_a_troca(tmp_path, monkeypatch):
@@ -140,3 +147,37 @@ def test_resposta_repetida_de_processo_ja_corrigido_nao_refaz_a_troca(tmp_path, 
     assert cp.responder("X-2", "Hon - 0000060/001") is False  # ja corrigido: ignorada
     assert cp._ler()[0]["status"] == "corrigido"
     assert cp.corrigir_respondidas(lambda: pag, _Api()) == 0 and len(pag.trocas) == 1
+
+
+def test_cliente_nao_lido_pela_api_nao_vira_recusa(tmp_path, monkeypatch):
+    """API fora do ar => get_json {} => nao pode virar 'contrato de outro cliente'."""
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    cp.registrar({"cnj": "X-3", "legalone_api_id": 9196})
+    cp.responder("X-3", "Hon - 0000060/001")
+
+    class ApiFora(_Api):
+        def get_json(self, path, params=None):
+            return {}
+    pag = _Pagina(LINHAS, "92")
+    assert cp.corrigir_respondidas(lambda: pag, ApiFora()) == 0
+    assert cp._ler()[0]["status"] == "respondido" and pag.trocas == []  # tenta no proximo ciclo
+
+
+def test_obter_pagina_que_levanta_nao_derruba(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    cp.registrar({"cnj": "X-4", "legalone_api_id": 1})
+    cp.responder("X-4", "Hon - 0000060/001")
+
+    def quebra():
+        raise RuntimeError("login falhou")
+    assert cp.corrigir_respondidas(quebra, _Api()) == 0
+    assert cp._ler()[0]["status"] == "respondido"
+
+
+def test_arquivo_corrompido_nao_e_sobrescrito_em_silencio(tmp_path, monkeypatch):
+    arq = tmp_path / "p.json"
+    monkeypatch.setattr(cp, "ARQ", arq)
+    arq.write_text('[{"cnj": "A-1", "status": "pendente"', encoding="utf8")  # JSON cortado
+    cp.registrar({"cnj": "B-2"})
+    assert [i["cnj"] for i in cp._ler()] == ["B-2"]
+    assert any(f.name.startswith("p.corrompido") for f in tmp_path.iterdir())  # a copia ficou guardada

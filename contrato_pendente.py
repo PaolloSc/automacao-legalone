@@ -4,19 +4,30 @@ Quando o advogado nao sabe o contrato, o robo cadastra com o contrato coringa e 
 pendencia. Sem esse registro um processo pode ficar 'pro bono' para sempre (e nao ser cobrado).
 """
 import json
+import logging
 import re
 import os
 import time
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+MAX_TENTATIVAS_SEM_PROCESSO = 5
 PROVISORIO = os.getenv("CONTRATO_PROVISORIO", "Hon - 0000080/001")  # contratante 'Pro bono'
 ARQ = Path(os.getenv("CONTRATO_PENDENCIAS_ARQ") or Path(__file__).with_name("pendencias_contrato.json"))
 
 
 def _ler() -> list[dict]:
+    """Sem arquivo = fila vazia. JSON corrompido NAO vira fila vazia (o proximo registrar
+    sobrescreveria tudo): guarda a copia em .corrompido e recomeca com aviso alto.
+    Outro erro de leitura (arquivo preso por antivirus/OneDrive) sobe: melhor falhar que apagar."""
     try:
         return json.loads(ARQ.read_text(encoding="utf8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return []
+    except ValueError:
+        copia = ARQ.with_suffix(f".corrompido.{time.strftime('%Y%m%d%H%M%S')}")
+        os.replace(ARQ, copia)
+        logger.error("[CONTRATO] %s estava corrompido; copia em %s. Conferir as pendencias a mao.", ARQ.name, copia.name)
         return []
 
 
@@ -87,40 +98,66 @@ def respondidas() -> list[dict]:
     return [i for i in _ler() if i.get("status") == "respondido"]
 
 
-def corrigir_respondidas(obter_pagina, cliente_api) -> int:
+def corrigir_respondidas(obter_pagina, cliente_api, avisar=None) -> int:
     """Troca o contrato dos processos respondidos pelo Financeiro (1 por vez). So age se ha
     resposta E uma sessao ja logada; nunca levanta. Cada troca recalcula as horas do processo
-    no Legal One. Falha de dado (contrato de outro cliente) vira status 'erro'; falha
-    temporaria deixa 'respondido' para tentar no proximo ciclo."""
+    no Legal One.
+    - Falha temporaria (API, tela, cliente do processo nao lido) deixa 'respondido' e tenta no
+      proximo ciclo.
+    - Contrato recusado (de outro cliente, inexistente): reabre como 'pendente' com o motivo e
+      chama avisar(item, motivo), para o Financeiro responder de novo; sempre logger.error.
+    - Processo ainda nao achado pelo CNJ: tenta ate MAX_TENTATIVAS_SEM_PROCESSO ciclos
+      (indexacao tardia) antes de virar 'erro'."""
     itens = respondidas()
     if not itens:
         return 0
-    page = obter_pagina()
+    try:
+        page = obter_pagina()
+    except Exception as e:
+        logger.warning("[CONTRATO] Nao consegui abrir sessao para corrigir: %s", e)
+        return 0
     if page is None:
         return 0
-    from legalone_http_cadastro import trocar_contrato_http
+    from legalone_http_cadastro import buscar_processo, trocar_contrato_http
     feitas = 0
     for it in itens:
+        cnj = it["cnj"]
         try:
-            from legalone_http_cadastro import buscar_processo
-            pid = it.get("processo_id") or buscar_processo(cliente_api, it["cnj"]).get("id")
+            pid = it.get("processo_id") or buscar_processo(cliente_api, cnj).get("id")
             if not pid:
-                # Nao existe no Legal One (cadastro nao concluiu ou foi apagado): repetir nao adianta.
-                _atualizar(it["cnj"], status="erro", erro="processo nao existe no Legal One (busca pelo CNJ)")
+                n = int(it.get("tentativas") or 0) + 1
+                if n >= MAX_TENTATIVAS_SEM_PROCESSO:
+                    logger.error("[CONTRATO] %s: processo nao existe no Legal One apos %s tentativas.", cnj, n)
+                    _atualizar(cnj, status="erro", tentativas=n,
+                               erro="processo nao existe no Legal One (busca pelo CNJ)")
+                else:
+                    _atualizar(cnj, tentativas=n, ultima_falha="processo ainda nao achado pelo CNJ")
                 continue
             cliente_id = None
-            j = cliente_api.get_json(f"Lawsuits/{pid}", {"$select": "id", "$expand": "participants"}) if pid else {}
+            j = cliente_api.get_json(f"Lawsuits/{pid}", {"$select": "id", "$expand": "participants"})
             for part in (j or {}).get("participants", []):
                 if part.get("type") == "Customer":
                     cliente_id = part.get("contactId")
+            if cliente_id is None:
+                # Sem o cliente nao da para conferir o dono do contrato: nao decide (nao e' recusa).
+                _atualizar(cnj, ultima_falha="cliente do processo nao lido pela API")
+                continue
             res = trocar_contrato_http(page, pid, it["contrato_correto"], cliente_id)
         except Exception as e:  # nunca derruba o ciclo de e-mails
             res = {"sucesso": False, "estado": "FALHOU", "erro": f"{type(e).__name__}: {e}"}
         if res["sucesso"]:
-            _atualizar(it["cnj"], status="corrigido", corrigido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+            _atualizar(cnj, status="corrigido", corrigido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
             feitas += 1
         elif res["estado"] == "BLOQUEADO":
-            _atualizar(it["cnj"], status="erro", erro=res["erro"][:200])
+            motivo = str(res["erro"])[:200]
+            logger.error("[CONTRATO] %s: contrato %s recusado (%s). Pedido reaberto.",
+                         cnj, it.get("contrato_correto"), motivo)
+            _atualizar(cnj, status="pendente", erro=motivo)
+            if avisar:
+                try:
+                    avisar(it, motivo)
+                except Exception as e:
+                    logger.warning("[CONTRATO] Falha ao avisar o Financeiro: %s", e)
         else:
-            _atualizar(it["cnj"], ultima_falha=str(res.get("erro"))[:200])
+            _atualizar(cnj, ultima_falha=str(res.get("erro"))[:200])
     return feitas
