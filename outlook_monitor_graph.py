@@ -132,6 +132,15 @@ class OutlookMonitorGraph:
         logger.info("[AUTH] Token Graph API obtido/renovado com sucesso.")
         return self._access_token
 
+    def _remetente_contrato_ok(self, remetente: str) -> bool:
+        """A troca de contrato recalcula horas no Legal One: so vale e-mail do fluxo,
+        que envia pela propria caixa do robo (endereco ou forma interna do Exchange).
+        CONTRATO_REMETENTES (lista separada por virgula) substitui o padrao."""
+        r = (remetente or "").strip().lower()
+        extra = [e.strip().lower() for e in os.getenv("CONTRATO_REMETENTES", "").split(",") if e.strip()]
+        permitidos = extra or [self.user_email.lower()]
+        return r in permitidos or (not extra and r.startswith("/o=exchangelabs"))
+
     def _headers(self) -> dict:
         return {
             "Authorization": f"Bearer {self._obter_token()}",
@@ -237,6 +246,10 @@ class OutlookMonitorGraph:
             is_contrato = self.CONTRATO_ASSUNTO.lower() in subject.lower()
 
             if is_contrato:
+                if not self._remetente_contrato_ok(sender_addr):
+                    logger.warning(f"[CONTRATO] Remetente nao autorizado ({sender_addr}) — ignorado")
+                    self.emails_processados.add(chave)
+                    continue
                 json_data = self._extrair_json_do_corpo(corpo)
                 if not json_data or not json_data.get("cnj") or not json_data.get("contrato"):
                     logger.warning(f"[CONTRATO] Email '{subject}' sem cnj/contrato no JSON — ignorado")

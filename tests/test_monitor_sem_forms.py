@@ -70,3 +70,14 @@ def test_resposta_do_financeiro_vira_dados_contrato(monkeypatch):
     achados = mon.buscar_novos_emails()
     assert [a["dados_contrato"]["contrato"] for a in achados] == ["Hon - 0000060/001"]  # incompleta e' ignorada
     assert "Contrato Respondido" in urls[0]  # entra no filtro da consulta
+
+
+def test_contrato_de_remetente_de_fora_e_ignorado(monkeypatch):
+    corpo = {"content": '{"cnj": "0010481-42.2025.5.03.0097", "contrato": "Hon - 0000060/001"}'}
+    de_fora = {**COPILOT, "id": "R3", "internetMessageId": "<r3@x>", "body": corpo,
+               "subject": omg.OutlookMonitorGraph.CONTRATO_ASSUNTO,
+               "from": {"emailAddress": {"address": "alguem@fora.com"}}}
+    interno = {**de_fora, "id": "R4", "internetMessageId": "<r4@x>",
+               "from": {"emailAddress": {"address": "ROBO@x"}}}
+    mon, _, _ = _monitor(monkeypatch, [de_fora, interno])
+    assert [a["entry_id"] for a in mon.buscar_novos_emails()] == ["R4"]
