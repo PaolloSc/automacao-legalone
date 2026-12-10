@@ -11092,9 +11092,25 @@ class LegalOneCadastro:
             'conclusao': agora + timedelta(days=2),
         }
 
+    def _tarefa_correcao_pela_api(self, dados_correcao: dict) -> bool:
+        """True = nao precisa cair na tela (criada, ja existia ou resultado incerto:
+        repetir duplicaria). False = API nada gravou, vale tentar pela tela."""
+        r = self._criar_tarefas_pela_api(
+            dados_correcao.get('cnj'), [self._montar_tarefa_correcao(dados_correcao)])
+        if not r:
+            return False
+        if r[0]['estado'] == 'FALHOU':
+            return False
+        if r[0]['estado'] == 'INCERTO':
+            logger.warning(f"   [TAREFA-API] resultado incerto, conferir a mao: {r[0]['erro']}")
+        return True
+
     def criar_tarefa_correcao(self, dados_correcao: dict) -> None:
         """Chamada pelo orquestrador ao processar um e-mail de correcao.
-        Falha aqui so loga aviso — nao ha cadastro a proteger neste fluxo."""
+        Falha aqui so loga aviso — nao ha cadastro a proteger neste fluxo.
+        Tenta a API oficial (POST /tasks); so cai na tela se a API nao gravou nada."""
+        if self._tarefa_correcao_pela_api(dados_correcao):
+            return
         if not self.garantir_sessao_ativa():
             logger.warning("   [TAREFA] Nao foi possivel iniciar navegador — pulando correcao.")
             return
