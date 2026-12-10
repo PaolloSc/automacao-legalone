@@ -632,6 +632,14 @@ class AutomacaoLegalOne:
         try:
             self.stats['emails_recebidos'] += 1
 
+            if email_data.get('dados_contrato'):
+                from contrato_pendente import responder
+                d = email_data['dados_contrato']
+                ok = responder(str(d['cnj']).strip(), str(d['contrato']))
+                logger.info(f"[CONTRATO] Financeiro respondeu {d['cnj']} -> {d['contrato']} "
+                            f"({'registrado' if ok else 'CNJ sem pendencia'}); a troca sai no proximo ciclo.")
+                return
+
             if email_data.get('dados_correcao'):
                 logger.info("\n[CORRECAO] Email de correcao (Teams 'Nao validei') — criando tarefa...")
                 self.legalone.criar_tarefa_correcao(email_data['dados_correcao'])
@@ -1364,7 +1372,7 @@ class AutomacaoLegalOne:
                  "contrato provisório Hon - 0000080/001 (pro bono). Qual é o contrato correto? "
                  "Informe o número (formato Hon - 0000080/001) para corrigirmos no processo.")
         try:
-            resp = requests.post(url, json={'texto': texto}, timeout=30)
+            resp = requests.post(url, json={'texto': texto, 'cnj': cnj, 'cliente': cliente, 'advogado': advogado}, timeout=30)
             nivel = logging.WARNING if resp.status_code >= 300 else logging.INFO
             logger.log(nivel, f"[CONTRATO-FINANCEIRO] Fluxo retornou {resp.status_code} (CNJ {cnj}).")
         except Exception as e:

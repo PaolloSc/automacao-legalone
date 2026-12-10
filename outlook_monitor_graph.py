@@ -68,6 +68,8 @@ class OutlookMonitorGraph:
     # Assunto usado pelo fluxo de validacao no Teams quando alguem clica
     # 'Nao validei' (docs/FLUXO_TEAMS_VALIDACAO.md)
     CORRECAO_ASSUNTO = "LegalOne - Correcao Necessaria"
+    # Resposta do Financeiro no Teams (card "Qual e o contrato?"): JSON {"cnj", "contrato"}
+    CONTRATO_ASSUNTO = "LegalOne - Contrato Respondido"
 
     def __init__(
         self,
@@ -186,7 +188,8 @@ class OutlookMonitorGraph:
         filtro_str = (
             f"receivedDateTime ge {data_limite}"
             f" and (contains(subject, '{self.COPILOT_ASSUNTO}')"
-            f" or contains(subject, '{self.CORRECAO_ASSUNTO}'))"
+            f" or contains(subject, '{self.CORRECAO_ASSUNTO}')"
+            f" or contains(subject, '{self.CONTRATO_ASSUNTO}'))"
         )
 
         url = (
@@ -231,8 +234,22 @@ class OutlookMonitorGraph:
             # Detecta se é email de correcao (Teams 'Nao validei') ou do Copilot (JSON)
             is_correcao = self.CORRECAO_ASSUNTO.lower() in subject.lower()
             is_copilot = self.COPILOT_ASSUNTO.lower() in subject.lower()
+            is_contrato = self.CONTRATO_ASSUNTO.lower() in subject.lower()
 
-            if is_correcao:
+            if is_contrato:
+                json_data = self._extrair_json_do_corpo(corpo)
+                if not json_data or not json_data.get("cnj") or not json_data.get("contrato"):
+                    logger.warning(f"[CONTRATO] Email '{subject}' sem cnj/contrato no JSON — ignorado")
+                    continue
+                emails_encontrados.append({
+                    "subject": subject, "sender": sender_addr,
+                    "received_time": msg.get("receivedDateTime", ""), "body": corpo,
+                    "entry_id": msg_id, "forms_link": None, "dados_contrato": json_data,
+                })
+                self.emails_processados.add(chave)
+                logger.info(f"[CONTRATO] Resposta do Financeiro: CNJ={json_data['cnj']}")
+
+            elif is_correcao:
                 json_data = self._extrair_json_do_corpo(corpo)
                 if not json_data:
                     logger.warning(f"[CORRECAO] Email '{subject}' sem JSON válido no corpo — ignorado")
@@ -306,6 +323,7 @@ class OutlookMonitorGraph:
         logger.info(f"[CONFIG] Caixa: {self.user_email}")
         logger.info(f"[CONFIG] Assunto Copilot: '{self.COPILOT_ASSUNTO}'")
         logger.info(f"[CONFIG] Assunto correcao: '{self.CORRECAO_ASSUNTO}'")
+        logger.info(f"[CONFIG] Assunto contrato: '{self.CONTRATO_ASSUNTO}'")
         logger.info(f"[CONFIG] Intervalo: {self.intervalo_checagem}s")
         logger.info("=" * 60)
 

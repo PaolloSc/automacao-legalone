@@ -58,3 +58,15 @@ def test_copilot_continua_entrando(monkeypatch):
     achados = mon.buscar_novos_emails()
     assert [a["dados_diretos"]["cnj"] for a in achados] == ["0010481-42.2025.5.03.0097"]
     assert len(patches) == 1 and "<c1@x>" in mon.emails_processados
+
+
+def test_resposta_do_financeiro_vira_dados_contrato(monkeypatch):
+    ok = {**COPILOT, "id": "R1", "internetMessageId": "<r1@x>",
+          "subject": omg.OutlookMonitorGraph.CONTRATO_ASSUNTO,
+          "body": {"content": '{"cnj": "0010481-42.2025.5.03.0097", "contrato": "Hon - 0000060/001"}'}}
+    sem_contrato = {**ok, "id": "R2", "internetMessageId": "<r2@x>",
+                    "body": {"content": '{"cnj": "0010481-42.2025.5.03.0097"}'}}
+    mon, urls, _ = _monitor(monkeypatch, [ok, sem_contrato])
+    achados = mon.buscar_novos_emails()
+    assert [a["dados_contrato"]["contrato"] for a in achados] == ["Hon - 0000060/001"]  # incompleta e' ignorada
+    assert "Contrato Respondido" in urls[0]  # entra no filtro da consulta

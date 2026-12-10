@@ -194,7 +194,8 @@ def test_contrato_ausente_aciona_fluxo_do_financeiro_so_com_url(monkeypatch):
     bot._pedir_contrato_ao_financeiro(dados)
     assert [u for u, _ in chamadas] == ["http://flow.teste/contrato"]
     corpo = chamadas[0][1]
-    assert list(corpo) == ["texto"]
+    assert list(corpo) == ["texto", "cnj", "cliente", "advogado"]  # cnj p/ o card devolver "Contrato Respondido"
+    assert corpo["cnj"] == CNJ and "nao vai" not in str(corpo)
     assert CNJ in corpo["texto"] and "Cliente Ficticio" in corpo["texto"] and "Advogado Ficticio" in corpo["texto"]
     assert "Hon - 0000080/001" in corpo["texto"] and "nao vai" not in corpo["texto"]
     monkeypatch.setattr("automacao_legalone_completa.requests.post", lambda *a, **k: 1 / 0)
