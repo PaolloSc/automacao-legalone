@@ -75,7 +75,10 @@ class FieldResolver:
 
         path = _PATHS[kind]
         if path not in self._cache:
-            self._cache[path] = self._todas_as_paginas(path)
+            rows = self._todas_as_paginas(path)
+            if rows is None:  # falha da API: nao cacheia (um 429 viraria "nao encontrado" ate reiniciar)
+                return None
+            self._cache[path] = rows
 
         for row in self._cache[path]:
             row_name = row.get("name") or row.get("description") or row.get("title")
@@ -85,13 +88,16 @@ class FieldResolver:
         logger.warning("[RESOLVE] %s nao encontrado: %s", kind, name)
         return None
 
-    def _todas_as_paginas(self, path: str, base: Optional[dict] = None) -> list[dict]:
+    def _todas_as_paginas(self, path: str, base: Optional[dict] = None) -> Optional[list[dict]]:
         """A API pagina de 30 em 30 (@odata.nextLink). Ler so a 1a pagina
-        deixava 'Ação Ordinária' (66) e o TJMG (170) de fora (03/12/2026)."""
+        deixava 'Ação Ordinária' (66) e o TJMG (170) de fora (03/12/2026).
+        None = a API falhou (get_json devolve {} sem a chave 'value'): lista incompleta."""
         rows: list[dict] = []
         params = dict(base) if base else None
         for _ in range(100):  # teto: 3000 linhas
             data = self.client.get_json(path, params) if params else self.client.get_json(path)
+            if isinstance(data, dict) and "value" not in data:
+                return None
             pagina = data.get("value", data) if isinstance(data, dict) else data
             if not isinstance(pagina, list) or not pagina:
                 break
@@ -107,7 +113,9 @@ class FieldResolver:
         chave = f"{path}?{filtro}"
         if chave not in self._lookup_cache:
             data = self.client.get_json(path, {"$filter": filtro, "$top": 1})
-            rows = data.get("value") if isinstance(data, dict) else None
+            if not (isinstance(data, dict) and "value" in data):
+                return None  # falha da API: nao cacheia
+            rows = data.get("value")
             self._lookup_cache[chave] = rows[0] if rows else None
             if not rows:
                 logger.warning("[RESOLVE] %s sem resultado para: %s", path, filtro)
@@ -245,8 +253,10 @@ class FieldResolver:
         if not key:
             return None
         if "litigationclaimtypename" not in self._cache:
-            self._cache["litigationclaimtypename"] = self._todas_as_paginas(
-                "litigationclaimtypename", {"$expand": "linksNature"})
+            rows = self._todas_as_paginas("litigationclaimtypename", {"$expand": "linksNature"})
+            if rows is None:  # falha da API: nao cacheia
+                return None
+            self._cache["litigationclaimtypename"] = rows
 
         candidatos = [
             row for row in self._cache["litigationclaimtypename"]

@@ -212,3 +212,16 @@ def test_tipo_de_acao_civel_no_campo_natureza_vira_civel():
     r = FieldResolver(FakeClient({"LitigationNatures": []}), STATIC_MAP)
     for texto in ("Ação Ordinária", "Procedimento Comum", "Ação Ordinária (Procedimento Comum)"):
         assert r.resolve_natureza(texto) == 2, texto
+
+
+def test_falha_da_api_nao_vai_para_o_cache():
+    """Um 429/5xx (get_json devolve {}) nao pode virar 'nao encontrado' ate reiniciar o robo."""
+    respostas = [{}, {"value": [{"id": 7, "name": "Cível"}]}]
+
+    class Api:
+        def get_json(self, path, params=None):
+            return respostas.pop(0)
+
+    r = FieldResolver(Api())
+    assert r.resolve_natureza("Cível") is None   # API falhou
+    assert r.resolve_natureza("Cível") == 7      # tentou de novo e achou
