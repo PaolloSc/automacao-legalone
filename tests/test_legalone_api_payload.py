@@ -486,3 +486,20 @@ def test_appeal_payload_sem_monetary_amount_type():
     p = build_appeal_payload({"cnj": "1", "valor_causa": "R$ 10,00"}, FakeResolver(), related_lawsuit_id=1)
     assert "MonetaryAmountType" not in p and "monetaryAmountType" not in p
     assert "monetaryAmount" not in p
+
+
+def test_parse_valor_brl_aceita_zero_e_inteiro_mas_nao_numero_solto_em_texto():
+    from legalone_api_payload import parse_valor_brl as p
+    assert p("0") == 0.0 and p("5000") == 5000.0 and p("R$ 1.500") == 1500.0
+    assert p("R$ 80.000,00") == 80000.0
+    assert p("parcela 3") is None and p("") is None and p(None) is None
+
+
+def test_static_map_motivo_resultado_resolve_opcoes_do_forms():
+    from legalone_api_cadastro import STATIC_MAP
+    from legalone_field_resolver import FieldResolver
+    r = FieldResolver(None, STATIC_MAP)
+    assert r.resolve_result_reason("Provas produzidas pelo RCTE") == 5
+    assert r.resolve_result_reason("Precedentes jurisprudenciais") == 41
+    assert r.resolve_result_reason("Ausência de provas") == 14
+    assert len(STATIC_MAP["result_reason"]) >= 71

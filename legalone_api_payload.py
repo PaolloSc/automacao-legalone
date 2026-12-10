@@ -27,12 +27,16 @@ def _data_br_para_iso(value) -> Optional[str]:
 
 def parse_valor_brl(value) -> Optional[float]:
     """Converte 'R$ 1.234,56' em 1234.56; retorna None se vazio/inválido."""
-    if not value:
+    if value is None or str(value).strip() == "":
         return None
-    match = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", str(value))
-    if not match:
-        return None
-    return float(match.group(1).replace(".", "").replace(",", "."))
+    texto = str(value)
+    match = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})", texto)
+    if match:
+        return float(match.group(1).replace(".", "").replace(",", "."))
+    # Sem centavos: so' numero puro ("0", "5000", "R$ 1.500"). Numero solto no meio de um texto
+    # nao conta, senao "parcela 3" viraria valor.
+    puro = re.fullmatch(r"\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)\s*", texto)
+    return float(puro.group(1).replace(".", "")) if puro else None
 
 
 def _doc_cliente(dados: dict) -> str:
@@ -586,7 +590,6 @@ def build_appeal_payload(
 # Campos de DECISOES que a API oficial nao grava (ou sem catalogo):
 # se qualquer um vier preenchido do Copilot, a operacao inteira vai pelo navegador (Regra 3).
 CAMPOS_DECISAO_SO_NAVEGADOR = (
-    "motivo_resultado",
     "situacao_pedido",
     "valor_total_deferido",
     "valor_deferido_por_pedido",
@@ -632,6 +635,11 @@ def build_decision_payload(dados: dict, resolver) -> dict:
         if result_id:
             payload["result"] = {"id": result_id}
 
+    if d.get("motivo_resultado") and hasattr(resolver, "resolve_result_reason"):
+        reason_id = resolver.resolve_result_reason(d["motivo_resultado"])
+        if reason_id:
+            payload["resultReason"] = {"id": reason_id}
+
     result_date = _data_br_para_iso(d.get("data_resultado") or d.get("data_julgamento"))
     if result_date:
         payload["resultDate"] = result_date
@@ -676,6 +684,7 @@ def cobertura_api_decisao(dados: dict, resolver) -> tuple[bool, list[str], dict]
     for campo, chave_api in (
         ("tipo_resultado", "resultType"),
         ("resultado", "result"),
+        ("motivo_resultado", "resultReason"),
         ("data_resultado", "resultDate"),
         ("data_julgamento", "resultDate"),
         ("data_sentenca", "decisionDate"),
