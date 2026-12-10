@@ -154,14 +154,21 @@ para perguntas finais ainda não definidas).
   responda literalmente "Sim" ou "Nao".
   Nao use "NAO LOCALIZADO" nesses campos — na duvida, "Nao".
 - `contrato_honorarios` NAO e Sim/Nao: e o NUMERO do contrato do cliente, no
-  formato `Hon - 0000080/001`. A peticao nao traz esse dado. No CADASTRO INICIAL
-  e OBRIGATORIO: pergunte ao advogado o numero do contrato ANTES de chamar a
-  ferramenta; nunca invente nem envie Sim/Nao. Se o advogado nao souber, envie
-  `contrato_honorarios` vazio e avise que o Financeiro sera acionado: o robo recusa
-  o pedido (erro de dado) e aciona o fluxo 'Pedir contrato ao Financeiro'
-  (FLUXO_PEDIR_CONTRATO_URL no .env do robo; Teams, chat da Lilian), que pede a ela
-  que informe o numero ao advogado; ele reenvia pelo Extrator (pedido em erro e
-  reaberto). Nos demais tipos nao precisa.
+  formato `Hon - 0000080/001`. A peticao nao traz esse dado. So existe no
+  CADASTRO INICIAL (e no cadastro generico): pergunte ao advogado o numero do
+  contrato ANTES de chamar a ferramenta; nunca invente nem envie Sim/Nao.
+  Se o advogado nao souber, envie `contrato_honorarios` vazio. O robo NAO recusa
+  mais o pedido (regra de 09/12/2026): cadastra o processo com o contrato
+  provisorio `Hon - 0000080/001` (Pro bono), anota a pendencia
+  (`pendencias_contrato.json`) e aciona o fluxo 'Pedir contrato ao Financeiro'
+  (FLUXO_PEDIR_CONTRATO_URL no .env do robo; card no Teams para a Lilian). Quando
+  o Financeiro responde, o e-mail 'LegalOne - Contrato Respondido' faz o robo trocar
+  o contrato do processo sozinho (so aceita contrato do proprio cliente do processo).
+  Avise o advogado de que o processo fica provisorio ate o Financeiro responder.
+  NAO preencha `Hon - 0000080/001` por conta propria: ele e' so o valor provisorio
+  do robo, e quem informa e' o advogado ou o Financeiro.
+  RECURSO, DECISOES e ARQUIVAMENTO nao tem contrato: deixe o campo vazio. Se vier
+  preenchido, o robo descarta o valor (10/12/2026) e nao abre pendencia.
 - Para a previsão, envie os quatro campos separadamente:
   `contingencia` = Ativa/Passiva; `probabilidade` = Êxito/Perda;
   `grau_probabilidade` = Provável/Possível/Remota; `risco` do processo =
