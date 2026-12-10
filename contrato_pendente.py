@@ -38,11 +38,14 @@ def _gravar(itens: list[dict]) -> None:
 
 
 def registrar(dados: dict) -> None:
-    """1 pendencia por CNJ (reenvio nao duplica). Escrita atomica."""
+    """1 pendencia ABERTA por CNJ (reenvio nao duplica). Se a anterior ja foi 'corrigido' ou
+    'erro' (processo apagado e recadastrado como provisorio), abre uma nova no lugar dela.
+    Escrita atomica."""
     cnj = str(dados.get("cnj") or "").strip()
     itens = _ler()
-    if not cnj or any(i["cnj"] == cnj for i in itens):
+    if not cnj or any(i["cnj"] == cnj and i.get("status") in ("pendente", "respondido") for i in itens):
         return
+    itens = [i for i in itens if i["cnj"] != cnj]  # a antiga (encerrada) sai
     itens.append({
         "cnj": cnj,
         "cliente": dados.get("cliente") or dados.get("autor") or "",

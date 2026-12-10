@@ -181,3 +181,17 @@ def test_arquivo_corrompido_nao_e_sobrescrito_em_silencio(tmp_path, monkeypatch)
     cp.registrar({"cnj": "B-2"})
     assert [i["cnj"] for i in cp._ler()] == ["B-2"]
     assert any(f.name.startswith("p.corrompido") for f in tmp_path.iterdir())  # a copia ficou guardada
+
+
+def test_cnj_recadastrado_depois_de_corrigido_ganha_pendencia_nova(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    d = {"cnj": "X-5", "legalone_api_id": 100}
+    cp.registrar(d)
+    cp.registrar(d)  # reenvio com a pendencia aberta: nao duplica
+    assert len(cp._ler()) == 1
+    cp.responder("X-5", "Hon - 0000060/001")
+    assert cp.corrigir_respondidas(lambda: _Pagina(LINHAS, "92"), _Api()) == 1  # corrigido
+    cp.registrar({**d, "legalone_api_id": 200})  # processo apagado e recriado como provisorio
+    itens = cp._ler()
+    assert len(itens) == 1 and itens[0]["status"] == "pendente" and itens[0]["processo_id"] == 200
+    assert cp.responder("X-5", "Hon - 0000060/001") is True  # e a nova resposta vale
