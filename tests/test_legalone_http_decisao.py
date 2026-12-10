@@ -74,7 +74,7 @@ class _Resolver:
     def resolve_risk(self, nome):
         return 2 if "baix" in h._norm(nome) else None
 
-    def resolve_phase(self, nome):
+    def resolve_fase(self, nome):
         return 5 if "decis" in h._norm(nome) else None
 
 

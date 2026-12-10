@@ -78,7 +78,7 @@ class _Resolver:
     def resolve_status(self, nome):
         return self._status if "arquiv" in nome.lower() else None
 
-    def resolve_phase(self, nome):
+    def resolve_fase(self, nome):
         return self._phase if "arquiv" in nome.lower() else None
 
     def resolve_result_type(self, nome):

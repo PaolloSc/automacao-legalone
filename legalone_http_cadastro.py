@@ -717,7 +717,7 @@ def arquivar_processo_http(page, dados: dict, cad_api,
 
         campos: dict[str, str] = {"StatusId": str(status_id)}
 
-        fase_id = (resolver.resolve_phase("Arquivado") if hasattr(resolver, "resolve_phase") else None)
+        fase_id = (resolver.resolve_fase("Arquivado") if hasattr(resolver, "resolve_fase") else None)
         if not fase_id:
             fase_id = _lookup_id_tela(page, LOOKUP_FASE, "Arquivado")
         if fase_id:
@@ -861,9 +861,11 @@ def registrar_decisao_http(page, dados: dict, cad_api,
             ("resultado", "ResultadoId", "result", "resolve_result", LOOKUP_RESULTADO),
             ("motivo_resultado", "MotivoResultadoId", "resultReason", None, LOOKUP_MOTIVO_RESULTADO),
             ("risco", "RiscoId", "risk", "resolve_risk", LOOKUP_RISCO),
-            ("fase", "FaseId", "phaseId", "resolve_phase", LOOKUP_FASE),
+            ("fase", "FaseId", "phaseId", "resolve_fase", LOOKUP_FASE),
         ):
             val = d.get(chave_br)
+            if chave_br == "fase" and _tem_valor(val):
+                val, fn_res = "Decisória", "resolve_fase"  # decisao sempre na fase Decisoria
             if _tem_valor(val):
                 rid = (getattr(resolver, fn_res)(val) if fn_res and hasattr(resolver, fn_res) else None)
                 if not rid:

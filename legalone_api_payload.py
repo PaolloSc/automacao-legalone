@@ -662,8 +662,10 @@ def build_decision_payload(dados: dict, resolver) -> dict:
         if risk_id:
             payload["risk"] = {"id": risk_id}
 
-    if d.get("fase") and hasattr(resolver, "resolve_phase"):
-        phase_id = resolver.resolve_phase(d["fase"])
+    if d.get("fase") and hasattr(resolver, "resolve_fase"):
+        # Decisao sempre grava a fase Decisoria, qualquer que seja o texto do Forms/Copilot
+        # (mesma regra do navegador, decidida em 10/12/2026).
+        phase_id = resolver.resolve_fase("Decisória")
         if phase_id:
             payload["phaseId"] = phase_id
 

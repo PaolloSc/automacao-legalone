@@ -503,3 +503,13 @@ def test_static_map_motivo_resultado_resolve_opcoes_do_forms():
     assert r.resolve_result_reason("Precedentes jurisprudenciais") == 41
     assert r.resolve_result_reason("Ausência de provas") == 14
     assert len(STATIC_MAP["result_reason"]) >= 71
+
+
+def test_decisao_grava_sempre_fase_decisoria():
+    from legalone_api_payload import build_decision_payload
+
+    class R:
+        def resolve_fase(self, n):
+            return {"Decisória": 22, "Recursal": 6}.get(n)
+
+    assert build_decision_payload({"fase": "Recursal"}, R())["phaseId"] == 22
