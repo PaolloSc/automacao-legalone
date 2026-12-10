@@ -1374,6 +1374,8 @@ class AutomacaoLegalOne:
         FLUXO_PEDIR_CONTRATO_URL; falha aqui nunca derruba nada. 1 aviso por tentativa de cadastro."""
         url = os.getenv('FLUXO_PEDIR_CONTRATO_URL')
         if not url:
+            logger.error(f"[CONTRATO-FINANCEIRO] FLUXO_PEDIR_CONTRATO_URL nao configurada: ninguem foi avisado e o "
+                         f"processo {dados_processo.get('cnj', 'N/A')} ficou com o contrato provisorio (pro bono).")
             return
         cnj = dados_processo.get('cnj', 'N/A')
         cliente = dados_processo.get('cliente') or dados_processo.get('autor') or 'N/A'
@@ -1825,14 +1827,20 @@ LOCK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "automacao.
 
 
 def _pid_vivo(pid: int) -> bool:
-    """Windows: tasklist e' o mesmo mecanismo ja usado pelo iniciar_automacao.bat."""
+    """Windows: tasklist e' o mesmo mecanismo ja usado pelo iniciar_automacao.bat. So conta
+    como vivo se o PID for de um python (PID reaproveitado por outro programa nao bloqueia).
+    Se o tasklist falhar, assume vivo: melhor recusar do que rodar duas instancias."""
     try:
         saida = subprocess.check_output(
-            ["tasklist", "/FI", f"PID eq {pid}"], text=True, errors="ignore"
+            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], text=True, errors="ignore"
         )
-        return str(pid) in saida
     except Exception:
-        return False
+        return True
+    for linha in saida.splitlines():
+        campos = [c.strip('"') for c in linha.split('","')]
+        if len(campos) > 1 and campos[1] == str(pid):
+            return campos[0].lower().startswith("python")
+    return False
 
 
 def _adquirir_lock_unico() -> bool:
@@ -1840,22 +1848,32 @@ def _adquirir_lock_unico() -> bool:
     causa raiz do 'abre duas telas / salva duas vezes' (11/09/2026): o
     supervisor do iniciar_automacao.bat sobe uma instancia nova sempre que a
     anterior morre, e nada impedia uma segunda instancia manual ou uma
-    reexecucao da tarefa agendada de rodar em paralelo com ela."""
-    if os.path.exists(LOCK_FILE):
+    reexecucao da tarefa agendada de rodar em paralelo com ela.
+    Criacao atomica (O_EXCL): duas partidas simultaneas nao passam as duas."""
+    for _ in range(2):
         try:
-            pid_antigo = int(open(LOCK_FILE).read().strip())
-        except (ValueError, OSError):
-            pid_antigo = None
-        if pid_antigo and _pid_vivo(pid_antigo):
-            logger.error(
-                f"[LOCK] Ja existe uma automacao rodando (PID {pid_antigo}). "
-                "Encerrando esta instancia para nao duplicar cadastros."
-            )
-            return False
-        logger.warning(f"[LOCK] Lock antigo (PID {pid_antigo}) morto — assumindo.")
-    with open(LOCK_FILE, "w") as f:
-        f.write(str(os.getpid()))
-    return True
+            fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                pid_antigo = int(open(LOCK_FILE).read().strip())
+            except (ValueError, OSError):
+                pid_antigo = None
+            if pid_antigo and _pid_vivo(pid_antigo):
+                logger.error(
+                    f"[LOCK] Ja existe uma automacao rodando (PID {pid_antigo}). "
+                    "Encerrando esta instancia para nao duplicar cadastros."
+                )
+                return False
+            logger.warning(f"[LOCK] Lock antigo (PID {pid_antigo}) morto — assumindo.")
+            try:
+                os.remove(LOCK_FILE)
+            except OSError:
+                pass
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
 
 
 def _liberar_lock_unico() -> None:
