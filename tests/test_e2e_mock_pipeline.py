@@ -243,3 +243,20 @@ if __name__ == "__main__":
     test_preenchimento_limpa_cliente_contrario_posicao_do_payload_sujo()
     test_payload_limpo_e_sujo_dao_o_mesmo_resultado_final()
     print("OK - pipeline mockado (Nivel A) passou sem tocar rede/browser/LegalOne")
+
+
+def test_generico_sem_contrato_tambem_cadastra_provisorio_e_fica_pendente(monkeypatch, tmp_path):
+    """Pedido nao classificado (GENERICO) pode cadastrar, mas sem contrato vira Pro bono PENDENTE
+    ate o Financeiro responder (regra do usuario, 10/12/2026)."""
+    import contrato_pendente as cp
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "pend.json")
+    bot = _montar_automacao_fake(monkeypatch)
+    payload = {k: v for k, v in PAYLOADS["CADASTRO INICIAL"].items()
+               if k not in ("contrato_honorarios", "tipo_cadastro", "fase")}
+    bot.processar_email(email_data_copilot(payload))
+    dados = bot.legalone.chamadas[0]
+    assert dados["tipo_tarefa_identificada"] == "GENERICO"
+    assert dados["contrato_honorarios"] == cp.PROVISORIO
+    assert [i["cnj"] for i in cp.abertas()] == [payload["cnj"]]
+    # e a resposta do Financeiro depois dispara a troca (fila 'respondido')
+    assert cp.responder(payload["cnj"], "000060001") and cp.respondidas()
