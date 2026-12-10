@@ -1701,6 +1701,11 @@ class AutomacaoLegalOne:
 
     def iniciar(self):
         """Inicia monitoramento"""
+        if self.email_mode != 'graph':
+            # So o monitor Graph le o Copilot, a resposta do Financeiro e o "Nao validei";
+            # o de desktop descartaria tudo isso so com um aviso no log.
+            raise SystemExit("Fonte de e-mail 'desktop' nao e suportada: configure AZURE_TENANT_ID, "
+                             "AZURE_CLIENT_ID, AZURE_CLIENT_SECRET e GRAPH_USER_EMAIL (EMAIL_SOURCE=graph).")
         try:
             logger.info(f"\n{formatter.SYMBOLS['star']} INICIANDO AUTOMAÇÃO LEGALONE")
             logger.info(f"{formatter._get_separator('=', 80)}")

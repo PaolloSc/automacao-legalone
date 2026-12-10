@@ -59,3 +59,12 @@ def test_escolhe_browser_quando_flag_desligada(monkeypatch):
         raising=False,
     )
     assert escolher_cadastro() == "browser"
+
+
+def test_iniciar_recusa_fonte_de_email_desktop():
+    import pytest
+    from automacao_legalone_completa import AutomacaoLegalOne as A
+    a = object.__new__(A)
+    a.email_mode = "desktop"
+    with pytest.raises(SystemExit, match="desktop"):
+        a.iniciar()
