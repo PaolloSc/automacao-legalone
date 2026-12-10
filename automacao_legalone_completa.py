@@ -442,6 +442,16 @@ class AutomacaoLegalOne:
         return requests.get(f"https://brasilapi.com.br/api/cnpj/v1/{num}", timeout=15)
 
     @staticmethod
+    def _descartar_contrato_fora_do_cadastro(dados_processo: dict) -> None:
+        """Recurso, decisao e arquivamento nao carregam contrato de honorario: o agente Copilot as
+        vezes preenche (ex.: Hon - 0000080/001) e o valor nao pode seguir para o Legal One."""
+        for chave in ("contrato_honorarios", "negociacao_contrato"):
+            dados_processo.pop(chave, None)
+        outros = dados_processo.get("outros_dados")
+        if isinstance(outros, dict):
+            outros.pop("contrato_honorarios", None)
+
+    @staticmethod
     def _falta_contrato_honorarios(dados_processo: dict, tipo_tarefa: str) -> bool:
         if tipo_tarefa not in ("GENERICO", "CADASTRO_INICIAL"):
             return False
@@ -923,6 +933,9 @@ class AutomacaoLegalOne:
             if classificacao_ia:
                 dados_processo['classificacao_ia'] = classificacao_ia
             # -------------------------------------
+
+            if tipo_tarefa not in ("GENERICO", "CADASTRO_INICIAL"):
+                self._descartar_contrato_fora_do_cadastro(dados_processo)
 
             # Contrato de honorario no cadastro inicial: se o advogado nao soube, cadastra com o
             # contrato coringa (Pro bono) e fica PENDENTE ate o Financeiro informar o certo

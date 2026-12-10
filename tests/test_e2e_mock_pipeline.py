@@ -260,3 +260,19 @@ def test_generico_sem_contrato_tambem_cadastra_provisorio_e_fica_pendente(monkey
     assert [i["cnj"] for i in cp.abertas()] == [payload["cnj"]]
     # e a resposta do Financeiro depois dispara a troca (fila 'respondido')
     assert cp.responder(payload["cnj"], "000060001") and cp.respondidas()
+
+
+def test_recurso_com_contrato_preenchido_pelo_agente_nao_leva_o_contrato(monkeypatch, tmp_path):
+    """O agente Copilot as vezes manda Hon - 0000080/001 num recurso; isso nao segue para o Legal One
+    nem abre pendencia de contrato (10/12/2026)."""
+    import contrato_pendente as cp
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "pend.json")
+    bot = _montar_automacao_fake(monkeypatch)
+    payload = {**PAYLOADS["RECURSO"], "contrato_honorarios": "Hon - 0000080/001",
+               "incluir_relatorio": "Nao", "observacoes": "NAO LOCALIZADO"}
+    bot.processar_email(email_data_copilot(payload))
+    dados = bot.legalone.chamadas[0]
+    assert dados["tipo_tarefa_identificada"] == "RECURSO"
+    assert not dados.get("contrato_honorarios") and not dados.get("negociacao_contrato")
+    assert not (dados.get("outros_dados") or {}).get("contrato_honorarios")
+    assert cp.abertas() == []  # recurso nao e' provisorio nem pendente
