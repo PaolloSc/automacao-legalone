@@ -163,6 +163,17 @@ def rotulos_email_sucesso(
     }
 
 
+LEGALONE_HOME = 'https://firm.legalone.com.br/home'
+
+
+def _link_do_processo(dados_processo: dict) -> str:
+    """Botao 'Abrir no Legal One' do card. Sempre devolve uma URL valida (o card recusa
+    OpenUrl vazio): o processo quando ha id e modelo em LEGALONE_PROCESSO_URL, senao a home."""
+    modelo = os.getenv('LEGALONE_PROCESSO_URL', '')
+    pid = dados_processo.get('legalone_api_id')
+    return modelo.format(id=pid) if modelo and pid else LEGALONE_HOME
+
+
 def _montar_payload_teams_validacao(
     dados_processo: dict, advogado_nome: str, advogado_email: str, maria_email: str
 ) -> dict:
@@ -178,6 +189,7 @@ def _montar_payload_teams_validacao(
         'advogado_nome': advogado_nome,
         'advogado_email': advogado_email,
         'maria_email': maria_email,
+        'link': _link_do_processo(dados_processo),
     }
 
 

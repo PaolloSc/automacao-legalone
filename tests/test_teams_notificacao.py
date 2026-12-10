@@ -44,6 +44,17 @@ def test_payload_sem_pasta_usa_na():
     assert payload["cliente"] == "N/A"
 
 
+def test_payload_leva_link_do_processo_ou_a_home(monkeypatch):
+    base = dict(advogado_nome="A", advogado_email="a@x", maria_email="m@x")
+    monkeypatch.setenv("LEGALONE_PROCESSO_URL", "https://esc.novajus.com.br/processos/processos/details/{id}")
+    com_id = _montar_payload_teams_validacao({"cnj": "1", "legalone_api_id": 9196}, **base)
+    assert com_id["link"] == "https://esc.novajus.com.br/processos/processos/details/9196"
+    sem_id = _montar_payload_teams_validacao({"cnj": "1"}, **base)
+    assert sem_id["link"].startswith("https://") and "9196" not in sem_id["link"]
+    monkeypatch.delenv("LEGALONE_PROCESSO_URL")
+    assert _montar_payload_teams_validacao({"cnj": "1", "legalone_api_id": 9196}, **base)["link"].startswith("https://")
+
+
 if __name__ == "__main__":
     test_payload_cita_cnj_pasta_e_cliente()
     test_payload_sem_pasta_usa_na()
