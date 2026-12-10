@@ -58,10 +58,20 @@ def _atualizar(cnj: str, **campos) -> bool:
 
 
 def normalizar_contrato(texto: str) -> str:
-    """O Legal One nomeia 'Hon - 0000080/001'; quem responde pode digitar so '0000080/001'
-    ou 'hon 0000080/001'. Sem numero reconhecivel, devolve o texto como veio (o robo recusa)."""
-    m = re.search(r"(\d{7})\s*/\s*(\d{3})", texto or "")
-    return f"Hon - {m.group(1)}/{m.group(2)}" if m else (texto or "").strip()
+    """O Legal One nomeia 'Hon - 0000080/001' (7 digitos / 3 digitos). Quem responde pode digitar
+    '0000080/001', 'hon 80/1', '000080001' (sem barra, zeros a menos). Os 3 ultimos digitos sem
+    barra sao a sequencia. Sem numero reconhecivel (menos de 4 ou mais de 10 digitos), devolve o
+    texto como veio e o robo recusa na conferencia com o lookup."""
+    texto = texto or ""
+    m = re.search(r"(\d+)\s*/\s*(\d+)", texto)
+    if m and len(m.group(1)) <= 7 and len(m.group(2)) <= 3:
+        num, seq = m.group(1), m.group(2)
+    else:
+        digitos = re.sub(r"\D", "", texto)
+        if not 4 <= len(digitos) <= 10:
+            return texto.strip()
+        num, seq = digitos[:-3], digitos[-3:]
+    return f"Hon - {num.zfill(7)}/{seq.zfill(3)}"
 
 
 def responder(cnj: str, contrato: str) -> bool:

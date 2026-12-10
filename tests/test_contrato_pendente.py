@@ -106,9 +106,11 @@ def test_contrato_de_outro_cliente_vira_erro_e_nao_repete(tmp_path, monkeypatch)
 
 def test_resposta_digitada_sem_prefixo_vira_nome_do_contrato(tmp_path, monkeypatch):
     monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
-    for digitado in ("0000080/001", "hon 0000080 / 001", " Hon - 0000080/001 "):
+    for digitado in ("0000080/001", "hon 0000080 / 001", " Hon - 0000080/001 ",
+                     "000080001", "0000080001", "80001", "80/1", "Hon-80/001"):
         assert cp.normalizar_contrato(digitado) == "Hon - 0000080/001"
     assert cp.normalizar_contrato("nao sei") == "nao sei"  # sem numero: nao inventa, o robo recusa
+    assert cp.normalizar_contrato("123") == "123" and cp.normalizar_contrato("11999998888777") == "11999998888777"
     cp.registrar({"cnj": "X-9", "legalone_api_id": 1})
     cp.responder("X-9", "0000080/001")
     assert cp._ler()[0]["contrato_correto"] == "Hon - 0000080/001"
