@@ -19,3 +19,86 @@ def test_arquivo_ausente_ou_corrompido_nao_quebra(tmp_path, monkeypatch):
     assert cp.abertas() == []
     (tmp_path / "p.json").write_text("{lixo", encoding="utf8")
     assert cp.abertas() == []
+
+
+# ---- troca do contrato (Financeiro respondeu) ----
+class _Resp:
+    ok = True
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def json(self):
+        return {"Rows": self._rows}
+
+
+class _Req:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def get(self, url, params=None, headers=None):
+        return _Resp(self.rows)
+
+
+class _Pagina:
+    """Tela falsa: guarda o contrato; o 'envio' (JS_TROCAR) muda ele se pegar=True."""
+
+    def __init__(self, rows, atual, pegar=True):
+        self.context = type("C", (), {"request": _Req(rows)})()
+        self.atual, self.pegar, self.trocas = atual, pegar, []
+
+    def goto(self, *a, **k): pass
+    def wait_for_selector(self, *a, **k): pass
+
+    def evaluate(self, js, arg=None):
+        if arg is None:
+            return {"id": self.atual, "texto": ""}
+        self.trocas.append(arg)
+        if self.pegar:
+            self.atual = arg["id"]
+        return {"ok": self.pegar}
+
+
+LINHAS = [{"Id": 67, "Value": "Hon - 0000060/001", "ContratanteId": 139, "ContratanteText": "BQI"},
+          {"Id": 92, "Value": "Hon - 0000080/001", "ContratanteId": 1559, "ContratanteText": "Pro bono"}]
+
+
+def test_troca_so_por_contrato_do_cliente_e_confere_a_tela():
+    import legalone_http_cadastro as h
+    ok = h.trocar_contrato_http(_Pagina(LINHAS, "92"), 9196, "Hon - 0000060/001", 139)
+    assert ok["sucesso"] and ok["estado"] == "OK" and ok["depois"]["id"] == "67"
+    de_outro = h.trocar_contrato_http(_Pagina(LINHAS, "92"), 9196, "Hon - 0000060/001", 555)
+    assert not de_outro["sucesso"] and de_outro["estado"] == "BLOQUEADO"  # contrato de outro cliente
+    ja = h.trocar_contrato_http(_Pagina(LINHAS, "67"), 9196, "Hon - 0000060/001", 139)
+    assert ja["estado"] == "JA_ESTAVA"
+    nao_pegou = h.trocar_contrato_http(_Pagina(LINHAS, "92", pegar=False), 9196, "Hon - 0000060/001", 139)
+    assert not nao_pegou["sucesso"] and nao_pegou["estado"] == "FALHOU"  # a tela relida manda, nao o envio
+
+
+class _Api:
+    def get_json(self, path, params=None):
+        if path.startswith("Lawsuits/"):
+            return {"participants": [{"type": "Customer", "contactId": 139}]}
+        return {"value": [{"id": 9196}]}
+
+
+def test_corrigir_so_age_com_resposta_e_sessao(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    d = {"cnj": "0001234-56.2026.5.03.0001", "cliente": "BQI", "advogado": "A", "legalone_api_id": 9196}
+    cp.registrar(d)
+    pag = _Pagina(LINHAS, "92")
+    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 0 and pag.trocas == []  # ninguem respondeu
+    assert cp.responder(d["cnj"], "Hon - 0000060/001")
+    assert cp.corrigir_respondidas(lambda: None, _Api()) == 0  # sem sessao logada
+    assert cp.respondidas()  # continua na fila
+    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 1
+    assert [i["status"] for i in cp._ler()] == ["corrigido"] and pag.atual == "67"
+
+
+def test_contrato_de_outro_cliente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    cp.registrar({"cnj": "X-1", "legalone_api_id": 9196})
+    cp.responder("X-1", "Hon - 0000099/001")  # nao existe no lookup
+    pag = _Pagina(LINHAS, "92")
+    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 0
+    assert cp._ler()[0]["status"] == "erro" and pag.trocas == []

@@ -1696,7 +1696,12 @@ class AutomacaoLegalOne:
                 pg = self.legalone.page
                 return pg if pg and not pg.is_closed() and not self.legalone._pagina_e_login() else None
 
-            self.monitor_outlook.ao_ciclo = lambda: exportar_se_vencido(_pagina_ja_logada)
+            def _ao_ciclo():
+                exportar_se_vencido(_pagina_ja_logada)
+                from contrato_pendente import corrigir_respondidas
+                corrigir_respondidas(_pagina_ja_logada, self._get_cad_api().client)  # so age com resposta do Financeiro
+
+            self.monitor_outlook.ao_ciclo = _ao_ciclo
             self.monitor_outlook.monitorar_continuamente(self.processar_email)
 
         except KeyboardInterrupt:

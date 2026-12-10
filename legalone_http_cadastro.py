@@ -419,6 +419,75 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
     return resultado
 
 
+# ── Trocar o contrato de honorario de um processo JA criado ─────────────────
+# A API oficial nao tem campo de contrato (parecer item 10); so a tela. Capturado ao vivo
+# em 09/12/2026 no processo de teste 9196: salvar a edicao devolve um AVISO ("pode alterar o
+# valor das horas trabalhadas"); a troca so vale no 2o envio, com o form que o servidor
+# devolveu + ConfirmationViewModel.HasConfirmed=True. O form devolvido perde o que a tela
+# marca por JS (ex.: Tipo judicial), por isso o 2o envio completa com os campos do 1o.
+# ATENCAO: cada troca dispara o recalculo das horas trabalhadas do processo no Legal One.
+EDIT_PROCESSO_URL = BASE + "/processos/processos/edit/{}"
+JS_LER_CONTRATO = """() => {
+  const g = n => (document.querySelector(`[name="${n}"]`) || {}).value;
+  return {id: g('NegociacaoContratoHonorarioId'), texto: g('NegociacaoContratoHonorarioText')};
+}"""
+JS_TROCAR_CONTRATO = """async (novo) => {
+  const trocar = (pares, extra) => pares.map(([k, v]) => [k,
+    k === 'NegociacaoContratoHonorarioId' ? novo.id :
+    k === 'NegociacaoContratoHonorarioText' ? novo.texto : (k in extra ? extra[k] : v)]);
+  const post = async (url, pares) => {
+    const r = await fetch(url, {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(pares)});
+    return await r.text();
+  };
+  const form = document.querySelector('[name=NumeroCNJ]').form;
+  const p1 = [...new FormData(form)].map(([k, v]) => [k, String(v)]);
+  const t1 = await post(form.action, trocar(p1, {ButtonSave: '0'}));
+  const campo2 = new DOMParser().parseFromString(t1, 'text/html').querySelector('[name=NumeroCNJ]');
+  if (!campo2) return {ok: false, erro: 'resposta sem formulario'};
+  const f2 = campo2.form;
+  let p2 = [...new FormData(f2)].map(([k, v]) => [k, String(v)]);
+  const tem = new Set(p2.map(([k]) => k));
+  p2 = p2.concat(p1.filter(([k]) => !tem.has(k)));
+  const t2 = await post(f2.action, trocar(p2, {ButtonSave: '0', 'ConfirmationViewModel.HasConfirmed': 'True'}));
+  return {ok: /alterado com sucesso/i.test(t2), obrigatorio: /Campo obrigat/i.test(t2)};
+}"""
+
+
+def trocar_contrato_http(page, processo_id, contrato: str, cliente_id) -> dict:
+    """Troca o contrato de honorario do processo pela tela. So troca por contrato do cliente do
+    processo (ou o coringa Pro bono) e confere relendo a tela. Nunca levanta.
+    Retorno: {sucesso, estado, erro, antes, depois}. estado: OK | JA_ESTAVA | BLOQUEADO | FALHOU."""
+    try:
+        r = page.context.request.get(LOOKUP_CONTRATO, params={"term": contrato, "pageSize": "20"},
+                                    headers={"X-Requested-With": "XMLHttpRequest"})
+        rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
+        alvo = escolher_contrato(rows, contrato, cliente_id)
+    except CadastroBloqueado as e:
+        return {"sucesso": False, "estado": "BLOQUEADO", "erro": str(e)}
+    except Exception as e:
+        return {"sucesso": False, "estado": "FALHOU", "erro": f"{type(e).__name__}: {e}"}
+    url = EDIT_PROCESSO_URL.format(processo_id)
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector('[name="NumeroCNJ"]', state="attached", timeout=60000)
+        antes = page.evaluate(JS_LER_CONTRATO)
+        if str(antes.get("id")) == str(alvo["Id"]):
+            return {"sucesso": True, "estado": "JA_ESTAVA", "erro": None, "antes": antes, "depois": antes}
+        res = page.evaluate(JS_TROCAR_CONTRATO, {"id": str(alvo["Id"]), "texto": alvo["Value"]})
+        page.goto(url, wait_until="domcontentloaded", timeout=90000)
+        page.wait_for_selector('[name="NumeroCNJ"]', state="attached", timeout=60000)
+        depois = page.evaluate(JS_LER_CONTRATO)  # a tela relida e' a prova, nao a resposta do envio
+        if str(depois.get("id")) == str(alvo["Id"]):
+            logger.info("[HTTP] Contrato do processo %s: %s -> %s", processo_id, antes.get("texto"), depois.get("texto"))
+            return {"sucesso": True, "estado": "OK", "erro": None, "antes": antes, "depois": depois}
+        return {"sucesso": False, "estado": "FALHOU", "antes": antes, "depois": depois,
+                "erro": f"troca nao pegou (campo obrigatorio: {res.get('obrigatorio')}, erro: {res.get('erro')})"}
+    except Exception as e:
+        logger.exception("[HTTP] Falha ao trocar o contrato do processo %s", processo_id)
+        return {"sucesso": False, "estado": "FALHOU", "erro": f"{type(e).__name__}: {e}"}
+
+
 # ── Tarefa com etapas pelo form interno (POST /tasks da API da 403) ─────────
 # Capturado ao vivo em 26/11/2026 (reverse-api-engineer). Uma tarefa ("atividade")
 # com uma etapa por pessoa, no painel "Gerenciar etapas"; ao salvar, o Legal One

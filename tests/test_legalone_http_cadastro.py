@@ -40,7 +40,7 @@ class Request:
     def __init__(self, rows, html=""):
         self.rows, self.html, self.posts = rows, html, []
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, headers=None):
         return Resp({"Rows": self.rows})
 
     def post(self, url, data=None, headers=None):

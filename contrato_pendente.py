@@ -19,6 +19,12 @@ def _ler() -> list[dict]:
         return []
 
 
+def _gravar(itens: list[dict]) -> None:
+    tmp = ARQ.with_suffix(".tmp")
+    tmp.write_text(json.dumps(itens, ensure_ascii=False, indent=1), encoding="utf8")
+    os.replace(tmp, ARQ)
+
+
 def registrar(dados: dict) -> None:
     """1 pendencia por CNJ (reenvio nao duplica). Escrita atomica."""
     cnj = str(dados.get("cnj") or "").strip()
@@ -33,10 +39,66 @@ def registrar(dados: dict) -> None:
         "criado_em": time.strftime("%Y-%m-%d %H:%M:%S"),
         "status": "pendente",
     })
-    tmp = ARQ.with_suffix(".tmp")
-    tmp.write_text(json.dumps(itens, ensure_ascii=False, indent=1), encoding="utf8")
-    os.replace(tmp, ARQ)
+    _gravar(itens)
 
 
 def abertas() -> list[dict]:
     return [i for i in _ler() if i.get("status") == "pendente"]
+
+
+def _atualizar(cnj: str, **campos) -> bool:
+    itens = _ler()
+    for i in itens:
+        if i["cnj"] == cnj:
+            i.update(campos)
+            _gravar(itens)
+            return True
+    return False
+
+
+def responder(cnj: str, contrato: str) -> bool:
+    """O Financeiro informou o contrato certo: a pendencia fica pronta para o robo corrigir."""
+    return _atualizar(cnj, status="respondido", contrato_correto=contrato.strip(),
+                      respondido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def respondidas() -> list[dict]:
+    return [i for i in _ler() if i.get("status") == "respondido"]
+
+
+def corrigir_respondidas(obter_pagina, cliente_api) -> int:
+    """Troca o contrato dos processos respondidos pelo Financeiro (1 por vez). So age se ha
+    resposta E uma sessao ja logada; nunca levanta. Cada troca recalcula as horas do processo
+    no Legal One. Falha de dado (contrato de outro cliente) vira status 'erro'; falha
+    temporaria deixa 'respondido' para tentar no proximo ciclo."""
+    itens = respondidas()
+    if not itens:
+        return 0
+    page = obter_pagina()
+    if page is None:
+        return 0
+    from legalone_http_cadastro import trocar_contrato_http
+    feitas = 0
+    for it in itens:
+        try:
+            from legalone_http_cadastro import buscar_processo
+            pid = it.get("processo_id") or buscar_processo(cliente_api, it["cnj"]).get("id")
+            if not pid:
+                _atualizar(it["cnj"], ultima_falha="processo nao encontrado pelo CNJ")
+                continue
+            cliente_id = None
+            j = cliente_api.get_json(f"Lawsuits/{pid}", {"$select": "id", "$expand": "participants"}) if pid else {}
+            for part in (j or {}).get("participants", []):
+                if part.get("type") == "Customer":
+                    cliente_id = part.get("contactId")
+            res = trocar_contrato_http(page, pid, it["contrato_correto"], cliente_id)
+        except Exception as e:  # nunca derruba o ciclo de e-mails
+            res = {"sucesso": False, "estado": "FALHOU", "erro": f"{type(e).__name__}: {e}"}
+        if res["sucesso"]:
+            _atualizar(it["cnj"], status="corrigido", corrigido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+            feitas += 1
+        elif res["estado"] == "BLOQUEADO":
+            _atualizar(it["cnj"], status="erro", erro=res["erro"][:200])
+        else:
+            _atualizar(it["cnj"], ultima_falha=str(res.get("erro"))[:200])
+    return feitas
