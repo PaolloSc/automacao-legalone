@@ -114,3 +114,17 @@ def test_resposta_digitada_sem_prefixo_vira_nome_do_contrato(tmp_path, monkeypat
     cp.registrar({"cnj": "X-9", "legalone_api_id": 1})
     cp.responder("X-9", "0000080/001")
     assert cp._ler()[0]["contrato_correto"] == "Hon - 0000080/001"
+
+
+def test_processo_inexistente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    cp.registrar({"cnj": "X-7"})  # sem processo_id: a busca pelo CNJ nao acha
+    cp.responder("X-7", "Hon - 0000060/001")
+
+    class SemProcesso(_Api):
+        def get_json(self, path, params=None):
+            return {"value": []}
+    pag = _Pagina(LINHAS, "92")
+    assert cp.corrigir_respondidas(lambda: pag, SemProcesso()) == 0
+    assert cp._ler()[0]["status"] == "erro" and pag.trocas == []
+    assert cp.respondidas() == []  # nao volta na fila

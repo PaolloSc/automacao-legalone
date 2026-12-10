@@ -102,7 +102,8 @@ def corrigir_respondidas(obter_pagina, cliente_api) -> int:
             from legalone_http_cadastro import buscar_processo
             pid = it.get("processo_id") or buscar_processo(cliente_api, it["cnj"]).get("id")
             if not pid:
-                _atualizar(it["cnj"], ultima_falha="processo nao encontrado pelo CNJ")
+                # Nao existe no Legal One (cadastro nao concluiu ou foi apagado): repetir nao adianta.
+                _atualizar(it["cnj"], status="erro", erro="processo nao existe no Legal One (busca pelo CNJ)")
                 continue
             cliente_id = None
             j = cliente_api.get_json(f"Lawsuits/{pid}", {"$select": "id", "$expand": "participants"}) if pid else {}
