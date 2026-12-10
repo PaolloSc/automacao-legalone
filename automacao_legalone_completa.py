@@ -649,7 +649,7 @@ class AutomacaoLegalOne:
                 d = email_data['dados_contrato']
                 ok = responder(str(d['cnj']).strip(), str(d['contrato']))
                 logger.info(f"[CONTRATO] Financeiro respondeu {d['cnj']} -> {d['contrato']} "
-                            f"({'registrado' if ok else 'CNJ sem pendencia'}); a troca sai no proximo ciclo.")
+                            f"({'registrado; a troca sai no proximo ciclo' if ok else 'ignorada: sem pendencia ou ja corrigido'}).")
                 return
 
             if email_data.get('dados_correcao'):

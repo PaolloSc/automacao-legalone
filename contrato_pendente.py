@@ -75,7 +75,10 @@ def normalizar_contrato(texto: str) -> str:
 
 
 def responder(cnj: str, contrato: str) -> bool:
-    """O Financeiro informou o contrato certo: a pendencia fica pronta para o robo corrigir."""
+    """O Financeiro informou o contrato certo: a pendencia fica pronta para o robo corrigir.
+    Processo ja 'corrigido' ignora a resposta (False): refazer a troca recalcularia as horas."""
+    if any(i["cnj"] == cnj and i.get("status") == "corrigido" for i in _ler()):
+        return False
     return _atualizar(cnj, status="respondido", contrato_correto=normalizar_contrato(contrato),
                       respondido_em=time.strftime("%Y-%m-%d %H:%M:%S"))
 

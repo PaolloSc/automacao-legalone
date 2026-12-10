@@ -128,3 +128,15 @@ def test_processo_inexistente_vira_erro_e_nao_repete(tmp_path, monkeypatch):
     assert cp.corrigir_respondidas(lambda: pag, SemProcesso()) == 0
     assert cp._ler()[0]["status"] == "erro" and pag.trocas == []
     assert cp.respondidas() == []  # nao volta na fila
+
+
+def test_resposta_repetida_de_processo_ja_corrigido_nao_refaz_a_troca(tmp_path, monkeypatch):
+    """Cada troca recalcula as horas no Legal One: e-mail repetido/atrasado nao pode reabrir."""
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "p.json")
+    cp.registrar({"cnj": "X-2", "legalone_api_id": 9196})
+    cp.responder("X-2", "Hon - 0000060/001")
+    pag = _Pagina(LINHAS, "92")
+    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 1
+    assert cp.responder("X-2", "Hon - 0000060/001") is False  # ja corrigido: ignorada
+    assert cp._ler()[0]["status"] == "corrigido"
+    assert cp.corrigir_respondidas(lambda: pag, _Api()) == 0 and len(pag.trocas) == 1
