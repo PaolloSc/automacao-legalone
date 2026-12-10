@@ -147,3 +147,32 @@ def email_data_copilot(payload: dict) -> dict:
         "forms_link": None,
         "dados_diretos": dict(payload),
     }
+
+
+# Modelos de DECISOES a partir de respostas reais do Forms (10/12/2026), anonimizados.
+# Fora de PAYLOADS de proposito: sao exemplos para o agente Copilot (docs/MODELOS_DECISAO_COPILOT.md).
+DECISAO_TRABALHISTA_MODELO = {
+    "tipo_cadastro": "Decisoes", "cnj": "0001234-56.2022.5.03.0007", "cliente": "Cliente Exemplo S/A",
+    "contrario": "Fulana de Tal", "natureza": "Trabalhista", "instancia": "TST", "fase": "Recursal",
+    "situacao_pedido": "Indeferido", "valor_total_deferido": "0",
+    "valor_deferido_por_pedido": "todos os pedidos - 0", "motivo": "Precedentes jurisprudenciais",
+    "valor_acordo_condenacao": "0", "valor_honorarios": "0", "valor_custas": "0", "custas": "Sem posição",
+    "tipo_resultado": "Acórdão", "resultado": "Êxito total",
+    "motivo_resultado": "Precedentes jurisprudenciais", "data_resultado": "03/12/2026",
+    "data_sentenca": "24/04/2023", "cobranca_honorarios_sucumbenciais": "Não",
+    "justificativa_nao_cobranca_honorarios_sucumbenciais": "Reclamante beneficiário da Justiça Gratuita",
+    "cobranca_honorarios_contratuais_exito": "Não",
+    "justificativa_nao_cobranca_honorarios_contratuais": "Sem previsão contratual",
+    "contingencia": "Passiva", "probabilidade": "Perda", "grau_probabilidade": "Remota", "risco": "Baixo",
+    "houve_interposicao_recurso": "Não",
+}
+
+DECISAO_CIVEL_MODELO = {
+    "tipo_cadastro": "Decisoes", "cnj": "0001234-56.2024.8.13.0001", "cliente": "Cliente Exemplo Ltda",
+    "contrario": "Beltrano de Tal", "natureza": "Cível", "instancia": "Procon",
+    "situacao_pedido": "Acordo", "motivo": "Acordo",
+    "valor_acordo_condenacao": ("Total de R$ 1.000,00 (mil reais), a ser paga em 4 (quatro) parcelas "
+                                "mensais de R$ 250,00 (duzentos e cinquenta reais), com vencimento todo dia 25"),
+    "custas": "Sem posição", "tipo_resultado": "Acordo", "motivo_resultado": "Acordo",
+    "data_resultado": "23/03/2026",
+}
