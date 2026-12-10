@@ -1085,7 +1085,7 @@ class AutomacaoLegalOne:
                 cadeia.append(("http", _canal_http_decisao))
             elif tipo_tarefa == "ARQUIVAMENTO" and api_client is not None:
                 cadeia.append(("http", _canal_http_arquivamento))
-            elif tipo_tarefa == "RECURSO_CIVEL" and api_client is not None:
+            elif tipo_tarefa in ("RECURSO", "RECURSO_CIVEL") and api_client is not None:
                 cadeia.append(("http", _canal_http_recurso))
             cadeia.append(("navegador", _canal_navegador))
 

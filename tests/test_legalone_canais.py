@@ -190,3 +190,25 @@ def test_conferir_pos_escrita_api_fora_gera_aviso_nao_bloqueante():
     )
     assert not conf["conferido"]
     assert any("indisponivel" in a.lower() for a in conf["avisos"])
+
+
+def test_recurso_incerto_nao_confunde_origem_com_recurso():
+    """Trabalhista: o recurso tem o MESMO CNJ da origem. Reconciliar por Lawsuits acharia a
+    origem e daria OK sem recurso nenhum; tem que olhar Appeals."""
+    cnj = "0000204-83.2010.5.03.0002"
+    client = ClientFake(lawsuits=[[{"id": 407}]] * 3, appeals=[[], [], []])  # origem existe, recurso nao
+    incerto = ResultadoCanal(estado=EstadoCanal.INCERTO, canal="http", erro="sem confirmacao")
+    r = c.executar_operacao("RECURSO", {"cnj": cnj}, canais=[("http", lambda d: incerto)],
+                            client=client, atrasos_reconciliacao=(0.0,), sleep=lambda _: None)
+    assert r.estado == EstadoCanal.INCERTO and "Appeals" in r.erro
+
+
+def test_recurso_incerto_reconcilia_quando_o_recurso_aparece_em_appeals():
+    cnj = "0000204-83.2010.5.03.0002"
+    client = ClientFake(lawsuits=[[{"id": 407}]],
+                        appeals=[[{"id": 7183, "folder": "Proc - 0000403/001", "relatedLitigationId": 407}]])
+    incerto = ResultadoCanal(estado=EstadoCanal.INCERTO, canal="http", erro="sem confirmacao")
+    r = c.executar_operacao("RECURSO", {"cnj": cnj}, canais=[("http", lambda d: incerto)],
+                            client=client, atrasos_reconciliacao=(0.0,), sleep=lambda _: None)
+    assert r.estado == EstadoCanal.OK and r.id == 7183 and r.reconciliado
+    assert r.pasta == "Proc - 0000403/001"

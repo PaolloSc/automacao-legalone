@@ -73,9 +73,9 @@ TIPO_ALIAS = {
 TIPO_TAREFA_POR_CADASTRO = {
     "CADASTRO INICIAL": "CADASTRO_INICIAL",
     "DECISOES": "DECISAO",
-    # No cível o recurso é um registro NOVO criado DENTRO da pasta de origem
-    # ('Novo recurso' na barra de ações do processo), não uma alteração do
-    # processo como no trabalhista — por isso tem fluxo próprio.
+    # O recurso é um registro NOVO criado DENTRO da pasta de origem ('Novo recurso' na
+    # barra de ações do processo). Vale também no trabalhista (modelo Proc - 0000403/001,
+    # 10/12/2026), que usa o mesmo fluxo com o CNJ da origem como número do recurso.
     "RECURSO": "RECURSO_CIVEL",
     "ARQUIVAMENTO": "ARQUIVAMENTO",
     "INCIDENTE": "INCIDENTE",

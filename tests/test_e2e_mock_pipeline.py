@@ -276,3 +276,23 @@ def test_recurso_com_contrato_preenchido_pelo_agente_nao_leva_o_contrato(monkeyp
     assert not dados.get("contrato_honorarios") and not dados.get("negociacao_contrato")
     assert not (dados.get("outros_dados") or {}).get("contrato_honorarios")
     assert cp.abertas() == []  # recurso nao e' provisorio nem pendente
+
+
+def test_recurso_trabalhista_cria_registro_de_recurso_pelo_canal_http(monkeypatch, tmp_path):
+    """RECURSO (trabalhista) usa o mesmo canal HTTP do civel (cria o Appeal /001) e so cai no
+    navegador se o HTTP falhar antes de gravar."""
+    import contrato_pendente as cp
+    import legalone_http_cadastro as hc
+    monkeypatch.setattr(cp, "ARQ", tmp_path / "pend.json")
+    bot = _montar_automacao_fake(monkeypatch)
+    chamadas = []
+    monkeypatch.setattr(hc, "cadastrar_recurso_http", lambda page, d, cad: chamadas.append(d) or
+                        {"sucesso": True, "estado": "OK", "id": 7183, "pasta": "Proc - 0000403/001", "erro": None})
+    cliente = MagicMock(configured=True)
+    cliente.get_json.return_value = {"value": []}
+    monkeypatch.setattr(bot, "_get_cad_api", lambda: MagicMock(client=cliente))
+    bot.legalone.garantir_sessao_ativa = lambda: True
+    bot.legalone.page = MagicMock()
+    bot.processar_email(email_data_copilot({**PAYLOADS["RECURSO"], "natureza": "Trabalhista"}))
+    assert len(chamadas) == 1, "o canal http de recurso nao foi usado"
+    assert not bot.legalone.chamadas, "o navegador nao devia ser chamado quando o http deu OK"

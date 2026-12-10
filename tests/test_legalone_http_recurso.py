@@ -125,7 +125,8 @@ def test_recurso_ja_existente_nao_duplica():
     )
     r = h.cadastrar_recurso_http(page, DADOS_REC, _CadApi(client))
 
-    assert not r["sucesso"] and r["estado"] == "FALHOU_ANTES" and "ja existe" in r["erro"]
+    # BLOQUEADO (nao FALHOU_ANTES): o navegador nao pode tentar criar de novo e duplicar.
+    assert not r["sucesso"] and r["estado"] == "BLOQUEADO" and "ja existe" in r["erro"]
     assert page.goto_urls == []
     assert page.context.request.posts == []
 

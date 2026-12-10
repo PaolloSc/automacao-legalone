@@ -110,6 +110,36 @@ def reconciliar_cadastro_incerto(
     return ResultadoCanal(estado=EstadoCanal.INCERTO, canal=canal, erro=motivo)
 
 
+def _reconciliar_recurso_incerto(client, dados, *, canal, erro_original, atrasos, sleep) -> ResultadoCanal:
+    """Recurso incerto: confere em Appeals. Nao serve consultar Lawsuits pelo CNJ, porque no
+    trabalhista o recurso tem o MESMO CNJ da origem e a origem sempre aparece (falso OK)."""
+    from legalone_api_payload import _achatar_dados
+    from legalone_http_cadastro import buscar_processo, buscar_recurso
+
+    d = _achatar_dados(dados or {})
+    cnj_recurso = str(d.get("cnj_recurso") or d.get("numero_recurso") or d.get("cnj") or "").strip()
+    cnj_origem = str(d.get("cnj_origem") or d.get("vinculo") or d.get("cnj") or "").strip()
+    erro = None
+    for espera in atrasos:
+        if espera and espera > 0:
+            sleep(espera)
+        try:
+            origem_id = (buscar_processo(client, cnj_origem) or {}).get("id")
+            achou = buscar_recurso(client, cnj_recurso, origem_id) if origem_id else {}
+            erro = None
+        except Exception as e:
+            achou, erro = {}, str(e)
+        if achou.get("id"):
+            logger.info("[CANAIS] Reconciliacao OK recurso CNJ=%s id=%s (canal=%s)", cnj_recurso, achou["id"], canal)
+            return ResultadoCanal(estado=EstadoCanal.OK, canal=canal, id=achou["id"],
+                                  pasta=achou.get("folder"), reconciliado=True, conferido_api=True)
+    motivo = (f"Envio de recurso incerto ({erro_original or 'sem confirmacao'}) e o recurso "
+              f"{cnj_recurso} nao apareceu em Appeals" + (f" (API: {erro})" if erro else "")
+              + "; revisar manualmente sem recriar")
+    logger.warning("[CANAIS] %s", motivo)
+    return ResultadoCanal(estado=EstadoCanal.INCERTO, canal=canal, erro=motivo)
+
+
 def conferir_pos_escrita_api(
     client,
     operacao: str,
@@ -158,7 +188,7 @@ def conferir_pos_escrita_api(
                 avisos.append(
                     f"Conferencia API (id {proc_id}): resultado/data de decisao ainda vazios no Legal One"
                 )
-        elif op == "RECURSO_CIVEL":
+        elif op in ("RECURSO", "RECURSO_CIVEL"):
             j = client.get_json("Appeals", {"$filter": f"relatedLitigationId eq {proc_id}", "$select": "id,relatedLitigationId"})
             if "value" in (j or {}):
                 if not j["value"]:
@@ -192,6 +222,10 @@ def executar_operacao(
         if res.estado == EstadoCanal.BLOQUEADO:
             return res
         if res.estado == EstadoCanal.INCERTO:
+            if client is not None and (dados or {}).get("cnj") and str(operacao).upper() in ("RECURSO", "RECURSO_CIVEL"):
+                return _reconciliar_recurso_incerto(
+                    client, dados, canal=nome_canal, erro_original=res.erro,
+                    atrasos=atrasos_reconciliacao, sleep=sleep)
             if client is not None and (dados or {}).get("cnj"):
                 return reconciliar_cadastro_incerto(
                     client, dados["cnj"], payload=res.payload,

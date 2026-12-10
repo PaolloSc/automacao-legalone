@@ -263,7 +263,15 @@ def test_roteador_recurso_nao_cai_em_cadastro_inicial():
     bot._get_guardian = lambda: None
     chamado = {"recurso": False, "cadastro_cnj": False}
 
-    bot._fluxo_recurso = lambda dados: chamado.__setitem__("recurso", True) or True
+    def novo_recurso(dados):
+        chamado["recurso"] = True
+        chamado["vinculo"] = dados.get("vinculo")
+        return True
+
+    # Recurso trabalhista = registro proprio ('Novo recurso'), nao alteracao do processo (modelo
+    # Proc - 0000403/001, 10/12/2026): vai pelo mesmo fluxo do civel, com origem = o proprio CNJ.
+    bot._fluxo_recurso_civel = novo_recurso
+    bot._fluxo_recurso = lambda dados: chamado.__setitem__("alterou_processo", True) or True
     bot.navegar_cadastro_cnj = lambda: chamado.__setitem__("cadastro_cnj", True) or True
 
     ok = LegalOneCadastro.cadastrar_processo(
@@ -271,6 +279,8 @@ def test_roteador_recurso_nao_cai_em_cadastro_inicial():
     )
     assert ok is True
     assert chamado["recurso"] is True
+    assert chamado["vinculo"] == "0013231-78.2024.5.15.0077"
+    assert "alterou_processo" not in chamado
     assert chamado["cadastro_cnj"] is False
 
 

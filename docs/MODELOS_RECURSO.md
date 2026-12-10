@@ -73,7 +73,14 @@ Origem: natureza 2 = Cível, fase 13 = Arquivado, procedimento Ordinário, `mone
 
 ## Situação do robô frente aos modelos (10/12/2026)
 
-- `RECURSO_CIVEL` usa "Novo recurso" na pasta de origem, que é o que o modelo B mostra.
-- `RECURSO` (trabalhista) hoje **altera o processo de origem** (fase, painel de resultado,
-  valores) e não cria o registro de recurso `/001` como no modelo A. É uma divergência a decidir.
-- Ambos exigem o processo de origem já cadastrado; se não existir, o robô falha antes de gravar.
+- Os dois tipos criam o registro de recurso `/001`: `RECURSO` (trabalhista) e `RECURSO_CIVEL`.
+  Primeiro pelo form interno + API (`cadastrar_recurso_http`); só se isso falhar **antes** de
+  gravar, pelo navegador ("Novo recurso" na pasta de origem).
+- Sem `vinculo`, a origem é o próprio `cnj` e o número do recurso é o mesmo CNJ (modelo A).
+- Recurso que já existe **bloqueia** (não cai no navegador, que duplicaria).
+- Envio incerto é conferido em `Appeals`, não em `Lawsuits`: no trabalhista o CNJ é o mesmo da
+  origem e a consulta por processo acharia a origem e daria "OK" sem recurso.
+- Ainda exige o processo de origem cadastrado; se não existir, o robô falha antes de gravar.
+- Não verificado ao vivo: se o "Novo recurso" herda previsão/resultado/honorários da origem
+  (no modelo A os valores do recurso são iguais aos da origem). O `_fluxo_recurso` antigo, que
+  alterava o processo, continua no código mas não é mais chamado.

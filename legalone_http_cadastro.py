@@ -1006,7 +1006,8 @@ def cadastrar_recurso_http(page, dados: dict, cad_api,
 
         # Anti-duplicata antes de abrir o form
         if buscar_recurso(client, cnj_recurso, origem_id):
-            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+            # BLOQUEADO, nao FALHOU_ANTES: este ultimo cairia no navegador, que criaria o duplicado.
+            return {"sucesso": False, "estado": "BLOQUEADO", "id": None, "pasta": None,
                     "erro": f"Recurso {cnj_recurso} ja existe no Legal One"}
 
         natureza = _norm(d.get("natureza"))

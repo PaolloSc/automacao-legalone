@@ -11154,8 +11154,14 @@ class LegalOneCadastro:
             return self._fluxo_decisao(dados_processo)
 
         if tipo_tarefa == 'RECURSO':
-            logger.info("\n[ROTEADOR] 🟠 Tipo RECURSO detectado → Fluxo de Recurso")
-            return self._fluxo_recurso(dados_processo)
+            # Modelo real (Proc - 0000403/001, 10/12/2026): o recurso trabalhista tambem e' um
+            # registro proprio ('Novo recurso') com o MESMO CNJ da origem; nao e' alteracao do
+            # processo. Sem 'vinculo', a origem e' o proprio CNJ.
+            logger.info("\n[ROTEADOR] 🟠 Tipo RECURSO detectado → Novo recurso na pasta de origem")
+            dados_recurso = dict(dados_processo or {})
+            if not self._valor_limpo(dados_recurso.get('vinculo')):
+                dados_recurso['vinculo'] = dados_recurso.get('cnj')
+            return self._fluxo_recurso_civel(dados_recurso)
 
         # Civel: recurso e' um registro NOVO dentro da pasta de origem
         # ('Novo recurso' na barra de acoes), nao alteracao do processo (trabalhista)
