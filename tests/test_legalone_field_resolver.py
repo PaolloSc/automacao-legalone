@@ -225,3 +225,16 @@ def test_falha_da_api_nao_vai_para_o_cache():
     r = FieldResolver(Api())
     assert r.resolve_natureza("Cível") is None   # API falhou
     assert r.resolve_natureza("Cível") == 7      # tentou de novo e achou
+
+
+def test_sugerir_pedido_acha_o_mais_proximo_da_natureza():
+    from legalone_field_resolver import FieldResolver
+    r = FieldResolver(None, {})
+    trab = [{"nature": {"id": 6}}]
+    r._cache["litigationclaimtypename"] = [
+        {"id": 40, "description": "Multa artigo 477 clt", "linksNature": trab},
+        {"id": 41, "description": "Multa artigo 467 clt", "linksNature": trab},
+        {"id": 466, "description": "Multa do artigo 523 do CPC", "linksNature": [{"nature": {"id": 2}}]},
+    ]
+    assert r.sugerir_pedido("Multa do artigo 477, §8º da CLT", 6) == "Multa artigo 477 clt"
+    assert r.sugerir_pedido("zzz qqq", 6) is None

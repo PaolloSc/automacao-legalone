@@ -412,8 +412,11 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
     resultado = {"sucesso": True, "estado": "OK", "id": novo_id, "erro": None, "pasta": criado.get("folder")}
     # O processo existe; o que a API nao gravar fica para conferencia manual.
     avisos = completar_pela_api(client, novo_id, payload)
-    avisos += [f"Pedido {nome!r} nao existe no catalogo do Legal One: NAO cadastrado, conferir na peticao"
-               for nome in fora]
+    sugerir = getattr(cad_api.resolver, "sugerir_pedido", lambda *a: None)
+    for nome in fora:
+        perto = sugerir(nome, payload.get("natureId"))
+        avisos.append(f"Pedido {nome!r} nao existe no catalogo do Legal One: NAO cadastrado, conferir na peticao"
+                      + (f" (mais proximo no catalogo: {perto!r})" if perto else ""))
     if avisos:
         resultado["aviso"] = " | ".join(avisos)
     return resultado

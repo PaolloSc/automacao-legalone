@@ -6,6 +6,7 @@ Estratégia: mapa estático do escritório (rápido) -> GET na system table
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import unicodedata
@@ -279,6 +280,22 @@ class FieldResolver:
                     return row.get("id")
 
         return candidatos[0].get("id")
+
+    def sugerir_pedido(self, name: Any, nature_id: Optional[int] = None) -> Optional[str]:
+        """Nome do pedido do catalogo mais parecido com `name` (so sugestao pro aviso;
+        nunca usado pra gravar). Considera so' pedidos da natureza, quando informada."""
+        rows = self._cache.get("litigationclaimtypename") or []
+        alvo = _sem_conectivos(name)
+        if not alvo:
+            return None
+        nomes = {}
+        for row in rows:
+            if nature_id is not None and nature_id not in {
+                    (l.get("nature") or {}).get("id") for l in row.get("linksNature") or []}:
+                continue
+            nomes.setdefault(_sem_conectivos(row.get("description")), row.get("description"))
+        achou = difflib.get_close_matches(alvo, list(nomes), n=1, cutoff=0.5)
+        return nomes[achou[0]] if achou else None
 
     # /litigationclaimratingprobability guarda duas faixas paralelas de id
     # por `probabilityType` (0/1) — confirmado ao vivo via PATCH em
