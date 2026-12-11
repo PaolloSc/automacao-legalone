@@ -11075,8 +11075,8 @@ class LegalOneCadastro:
 
     def _montar_tarefa_correcao(self, dados_correcao: dict, agora: datetime | None = None) -> dict:
         """A partir do e-mail 'LegalOne - Correcao Necessaria' (disparado pelo
-        fluxo do Teams quando alguem clica 'Nao validei'). O advogado ja vem
-        resolvido no payload — nao precisa de equipe.resolver aqui."""
+        fluxo do Teams quando alguem clica 'Nao validei'). A correcao vai sempre
+        para a Maria Karolyne (decidido em 11/12/2026), quem quer que tenha recusado."""
         agora = agora or datetime.now()
         cnj = dados_correcao.get('cnj', 'N/A')
         motivo = (dados_correcao.get('motivo') or '').strip()
@@ -11086,8 +11086,8 @@ class LegalOneCadastro:
             descricao += f": {motivo}"
         return {
             'descricao': descricao,
-            'envolvido_nome': dados_correcao.get('advogado_nome'),
-            'envolvido_email': dados_correcao.get('advogado_email'),
+            'envolvido_nome': 'Maria Karolyne Moraes Malard',
+            'envolvido_email': equipe.EQUIPE['Maria Karolyne Moraes Malard'],
             'inicio': agora,
             'conclusao': agora + timedelta(days=2),
         }
