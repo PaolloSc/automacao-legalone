@@ -1,7 +1,7 @@
-# Fluxo: Validação no Teams (advogado → Maria → canal)
+# Fluxo: Validação no Teams (Maria → advogado → canal)
 
-Motivo: depois do cadastro, o advogado responsável e a Maria Karolyne
-(revisão) precisam confirmar que o processo está certo, com um botão de
+Motivo: depois do cadastro, a Maria Karolyne (revisão) e o advogado
+responsável precisam confirmar que o processo está certo, com um botão de
 verdade no Teams — não um e-mail que ninguém responde. Um card com botão
 clicável dentro do Teams só funciona sem bot registrado através da ação
 nativa do Power Automate **"Postar cartão adaptável e aguardar uma
@@ -17,15 +17,20 @@ dados do processo, do advogado e da Maria.
 
 ```
 HTTP trigger
-  → Card pro advogado (Validei / Não validei + campo Motivo)
+  → Card pra Maria (Validei / Não validei + campo Motivo)
     ├─ Validei
-    │   → Card pra Maria (Validei / Não validei + campo Motivo)
+    │   → Card pro advogado (Validei / Não validei + campo Motivo)
     │       ├─ Validei  → posta no canal "Processos Validados" (Carvalho & Furtado Advogados - geral)
-    │       └─ Não validei → e-mail "LegalOne - Correcao Necessaria" (quem_recusou=maria)
+    │       └─ Não validei → e-mail "LegalOne - Correcao Necessaria" (quem_recusou=advogado)
     └─ Não validei
-        → avisa a Maria por texto simples
-        → e-mail "LegalOne - Correcao Necessaria" (quem_recusou=advogado)
+        → e-mail "LegalOne - Correcao Necessaria" (quem_recusou=maria)
 ```
+
+Ordem invertida em 11/12/2026: a Maria confere primeiro, o advogado dá a
+confirmação final. Em qualquer recusa, a tarefa de correção no Legal One vai
+**sempre para a Maria** (`_montar_tarefa_correcao`), não para o advogado.
+No payload, `maria_email` vem de `TEAMS_REVISOR_EMAIL` e, se ausente, do
+e-mail da Maria em `equipe.EQUIPE` (antes caía em `atendimento@`).
 
 O canal "Processos Validados" tem moderação ativada (só o Flow bot posta,
 ninguém responde — configurado em Gerenciar canal → Moderação, exige ser
@@ -66,9 +71,9 @@ tarefa no LegalOne pro advogado responsável via
      }
      ```
 
-2. **Ação:** Microsoft Teams → **"Postar cartão adaptável e aguardar uma resposta"** (pro advogado)
+2. **Ação:** Microsoft Teams → **"Postar cartão adaptável e aguardar uma resposta"** (pra Maria)
    - Postar como: Flow bot · Postar em: Chat com o Flow bot
-   - Destinatário: `advogado_email`
+   - Destinatário: `maria_email`
    - Card:
      ```json
      {
@@ -94,15 +99,14 @@ tarefa no LegalOne pro advogado responsável via
 
 3. **Condição** — `@{body('Post_adaptive_card_and_wait_for_a_response')?['data']?['resposta']}` **é igual a** `Validei`.
 
-4. **Ramo True (advogado validou):** Microsoft Teams → **"Postar cartão adaptável e aguardar uma resposta"** de novo, agora pra Maria (`maria_email`), mesmo card (troca o texto do topo pra "Advogado validou - sua confirmacao final" e adiciona um fact "Advogado" com `advogado_nome`).
+4. **Ramo True (Maria validou):** Microsoft Teams → **"Postar cartão adaptável e aguardar uma resposta"** de novo, agora pro advogado (`advogado_email`), mesmo card (troca o texto do topo pra "Maria validou: sua confirmação final" e mantém um fact "Advogado" com `advogado_nome`).
 
    4.1 **Condição 1** dentro do True — mesma lógica, sobre a resposta *dessa* ação (`Post_adaptive_card_and_wait_for_a_response_1`):
-     - **True (Maria validou):** "Postar mensagem em um chat ou canal" → Postar em: **Canal** → Equipe "Carvalho & Furtado Advogados - geral" → Canal "Processos Validados". Mensagem: `✅ Processo validado — CNJ @{triggerBody()?['cnj']} (Pasta @{triggerBody()?['pasta']}) | Cliente: @{triggerBody()?['cliente']} | Advogado: @{triggerBody()?['advogado_nome']} | Conferido por: Maria Karolyne Moraes`
-     - **False (Maria não validou):** Office 365 Outlook → "Send an email (V2)" — ver seção **E-mail de correção** abaixo, com `quem_recusou: "maria"` e o motivo vindo de `@{body('Post_adaptive_card_and_wait_for_a_response_1')?['data']?['motivo']}`.
+     - **True (advogado validou):** "Postar mensagem em um chat ou canal" → Postar em: **Canal** → Equipe "Carvalho & Furtado Advogados - geral" → Canal "Processos Validados". Mensagem: `✅ Processo validado — CNJ @{triggerBody()?['cnj']} (Pasta @{triggerBody()?['pasta']}) | Cliente: @{triggerBody()?['cliente']} | Advogado: @{triggerBody()?['advogado_nome']} | Conferido por: Maria Karolyne Moraes e o advogado`
+     - **False (advogado não validou):** Office 365 Outlook → "Send an email (V2)" — ver seção **E-mail de correção** abaixo, com `quem_recusou: "advogado"` e o motivo vindo de `@{body('Post_adaptive_card_and_wait_for_a_response_1')?['data']?['motivo']}`.
 
-5. **Ramo False (advogado não validou):**
-   - "Postar mensagem em um chat ou canal" pra Maria (texto simples, avisando que não validou).
-   - Office 365 Outlook → "Send an email (V2)" de correção, com `quem_recusou: "advogado"` e motivo de `@{body('Post_adaptive_card_and_wait_for_a_response')?['data']?['motivo']}`.
+5. **Ramo False (Maria não validou):**
+   - Office 365 Outlook → "Send an email (V2)" de correção, com `quem_recusou: "maria"` e motivo de `@{body('Post_adaptive_card_and_wait_for_a_response')?['data']?['motivo']}`.
 
 ## E-mail de correção
 
@@ -127,24 +131,27 @@ e-mail pro Outlook monitorado (mesma caixa do Forms/Copilot) com:
 O bot detecta esse e-mail (`dados_correcao` em vez de `dados_diretos`),
 pula todo o fluxo de cadastro e chama
 `self.legalone.criar_tarefa_correcao(dados_correcao)` — cria uma tarefa no
-processo (mesmo mecanismo de `criar_tarefas_pos_cadastro`), atribuída ao
-`advogado_email`/`advogado_nome` do payload, com o motivo na descrição:
+processo (mesmo mecanismo de `criar_tarefas_pos_cadastro`), atribuída à
+**Maria Karolyne** (sempre, independente de quem recusou; `advogado_*` do payload só entra na descrição), com o motivo na descrição:
 `"Corrigir processo {cnj} — reprovado por {quem}: {motivo}"`.
 
 ## Como testar
 
 1. Salve o fluxo e copie a URL do gatilho HTTP pro `.env`
    (`TEAMS_VALIDACAO_FLOW_URL=...`).
-2. Dispare um POST de teste (`curl`) e confira se o card chegou no chat do
-   advogado no Teams, com o campo de motivo.
-3. Clique "Validei" → confere se o card da Maria chegou.
-4. Clique "Validei" na Maria → confere se a mensagem apareceu no canal
-   "Processos Validados".
-5. Repita preenchendo o motivo e clicando "Não validei" (advogado ou Maria)
+2. Dispare um POST de teste (`curl`) e confira se o card chegou no chat da
+   Maria no Teams, com o campo de motivo.
+3. Clique "Validei" → confere se o card do advogado chegou.
+4. Clique "Validei" no advogado → confere se a mensagem apareceu no canal
+   "Processos Validados" (cuidado: é canal público; em teste use só o caminho
+   de recusa).
+5. Repita preenchendo o motivo e clicando "Não validei" (Maria ou advogado)
    → confere se o e-mail "LegalOne - Correcao Necessaria" chegou com o JSON
    certo, e se rodar o bot, se a tarefa de correção foi criada no LegalOne.
 
-**Validado ao vivo em 11/09/2026** (fluxo completo — 2 cards, canal e e-mail
+**Ordem invertida testada em 11/12/2026** (próprio usuário nos dois papéis): card da Maria → Validei → card do advogado → Não validei → e-mail de correção com `quem_recusou: "advogado"` enviado, canal pulado. Os ramos "Maria não validou" e "advogado validou → canal" não foram exercitados após a inversão.
+
+**Validado ao vivo em 11/09/2026 (ordem antiga)** (fluxo completo — 2 cards, canal e e-mail
 de correção — testado com o próprio usuário em todos os papéis via `curl` +
 cliques reais no Teams): card do advogado com campo motivo ok, card da Maria
 ok, postagem no canal ok, e-mail de correção chegou com JSON correto
