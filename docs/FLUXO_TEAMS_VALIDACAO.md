@@ -1,5 +1,14 @@
 # Fluxo: Validação no Teams (Maria → advogado → canal)
 
+> **Atualização de 14/12/2026 — quem revisa agora é a Lídia.** Onde este documento
+> diz "Maria" no sentido de *revisora* (1º card, tarefa de correção, "Conferido por"),
+> leia **Lídia de Souza Rodrigues Fonseca** (`controladoria@`), definida em
+> `equipe.REVISORA`. O robô manda o e-mail dela em `maria_email` (nome da chave
+> mantido para não mexer no fluxo). Textos fixos do fluxo que ainda citam "Maria"
+> (ex.: título "Maria validou: sua confirmação final" no card do advogado e
+> `quem_recusou: "maria"`) precisam ser trocados no Power Automate. A Maria Karolyne
+> continua na equipe, só não revisa mais.
+
 Motivo: depois do cadastro, a Maria Karolyne (revisão) e o advogado
 responsável precisam confirmar que o processo está certo, com um botão de
 verdade no Teams — não um e-mail que ninguém responde. Um card com botão

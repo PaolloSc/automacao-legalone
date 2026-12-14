@@ -17,6 +17,7 @@ EQUIPE = {
     "Gabriel Siqueira Eliazar de Carvalho": "gabriel@carvalhofurtadoadv.com.br",
     "Gabriela Peixoto Mello de Azevedo": "gabriela.azevedo@carvalhofurtadoadv.com.br",
     "Isabela Vicentino Silva": "isabela.vicentino@carvalhofurtadoadv.com.br",
+    "Lídia de Souza Rodrigues Fonseca": "controladoria@carvalhofurtadoadv.com.br",
     "Lilian Silveira Correa": "financeiro@carvalhofurtadoadv.com.br",
     "Marcela Leite Kato": "trabalhista3@carvalhofurtadoadv.com.br",
     "Marcello Silva Nunes Leite": "marcello.leite@carvalhofurtadoadv.com.br",
@@ -31,6 +32,11 @@ EQUIPE = {
     "Sérgio Adolfo Eliazar de Carvalho": "sergio.carvalho@carvalhofurtadoadv.com.br",
     "Victor Barbosa Horta": "victor.horta@carvalhofurtadoadv.com.br",
 }
+
+
+# Quem revisa o cadastro (card do Teams, tarefa "Revisar cadastro" e tarefa de
+# correcao). Era a Maria Karolyne; trocado para a Lidia em 14/12/2026.
+REVISORA = "Lídia de Souza Rodrigues Fonseca"
 
 
 def _tokens(texto: str) -> set[str]:

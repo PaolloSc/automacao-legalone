@@ -534,7 +534,7 @@ def campos_etapa(nome: str, responsavel: str, responsavel_id: int, conclusao: st
     g = str(uuid.uuid4())
     p = f"Steps[{g}]"
     return [("Steps.Index", g), (f"{p}._Index", p), (f"{p}.Id", ""), (f"{p}.Description", nome),
-            (f"{p}.TypeText", "Diversos"), (f"{p}.TypeId", "tipo_4"),
+            (f"{p}.TypeText", "Publicação / Verificação"), (f"{p}.TypeId", "subtipo_334"),
             (f"{p}.DeadlineOperation", "0"), (f"{p}.DeadlineCount", "0"), (f"{p}.DeadlineType", "0"),
             (f"{p}.ExpectedCompletionDate", conclusao), (f"{p}.Deadline", conclusao),
             (f"{p}.ResponsableText", responsavel), (f"{p}.ResponsableId", str(responsavel_id))]

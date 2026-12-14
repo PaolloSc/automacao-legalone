@@ -10933,19 +10933,19 @@ class LegalOneCadastro:
     def _montar_tarefas_pos_cadastro(
         self, dados_processo: dict, agora: datetime | None = None
     ) -> list[dict]:
-        """Revisao da Maria Karolyne sempre; ciencia do advogado responsavel
+        """Revisao da Lidia (equipe.REVISORA) sempre; ciencia do advogado responsavel
         quando o nome resolve para alguem da equipe. Prazo: 2 dias corridos
         para as duas, combinado com o usuario em 10/09/2026."""
         agora = agora or datetime.now()
         conclusao = agora + timedelta(days=2)
         cnj = dados_processo.get('cnj', 'N/A')
 
-        maria_email = equipe.EQUIPE['Maria Karolyne Moraes Malard']
+        revisora_email = equipe.EQUIPE[equipe.REVISORA]
         tarefas = [{
             'etapa': 'Revisar cadastro',
             'descricao': f"Revisar cadastro do processo {cnj}",
-            'envolvido_nome': 'Maria Karolyne Moraes Malard',
-            'envolvido_email': maria_email,
+            'envolvido_nome': equipe.REVISORA,
+            'envolvido_email': revisora_email,
             'inicio': agora,
             'conclusao': conclusao,
         }]
@@ -11076,7 +11076,7 @@ class LegalOneCadastro:
     def _montar_tarefa_correcao(self, dados_correcao: dict, agora: datetime | None = None) -> dict:
         """A partir do e-mail 'LegalOne - Correcao Necessaria' (disparado pelo
         fluxo do Teams quando alguem clica 'Nao validei'). A correcao vai sempre
-        para a Maria Karolyne (decidido em 11/12/2026), quem quer que tenha recusado."""
+        para a revisora (Maria ate 14/12/2026, depois Lidia), quem quer que tenha recusado."""
         agora = agora or datetime.now()
         cnj = dados_correcao.get('cnj', 'N/A')
         motivo = (dados_correcao.get('motivo') or '').strip()
@@ -11086,8 +11086,8 @@ class LegalOneCadastro:
             descricao += f": {motivo}"
         return {
             'descricao': descricao,
-            'envolvido_nome': 'Maria Karolyne Moraes Malard',
-            'envolvido_email': equipe.EQUIPE['Maria Karolyne Moraes Malard'],
+            'envolvido_nome': equipe.REVISORA,
+            'envolvido_email': equipe.EQUIPE[equipe.REVISORA],
             'inicio': agora,
             'conclusao': agora + timedelta(days=2),
         }

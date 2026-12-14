@@ -1447,7 +1447,7 @@ class AutomacaoLegalOne:
             logger.warning("[TEAMS] Advogado responsavel nao resolvido — pulando notificacao.")
             return
         nome, email = responsavel
-        maria_email = os.getenv('TEAMS_REVISOR_EMAIL') or equipe.EQUIPE['Maria Karolyne Moraes Malard']  # 1o card (Maria valida antes do advogado)
+        maria_email = os.getenv('TEAMS_REVISOR_EMAIL') or equipe.EQUIPE[equipe.REVISORA]  # 1o card (a revisora valida antes do advogado)
 
         payload = _montar_payload_teams_validacao(dados_processo, nome, email, maria_email)
         try:

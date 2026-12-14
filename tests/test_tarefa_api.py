@@ -67,7 +67,7 @@ def test_cria_duas_tarefas_com_envolvido_e_vinculo():
     assert [r["estado"] for r in rs] == ["OK", "OK"]
     tasks = [p for path, p in c.posts if path == "tasks"]
     assert [t["participants"][0]["contact"]["id"] for t in tasks] == [16575, 43]
-    assert all(t["typeId"] == 4 and t["status"] == {"id": 0} for t in tasks)
+    assert all(t["typeId"] == 5 and t["subTypeId"] == 334 and t["status"] == {"id": 0} for t in tasks)
     assert tasks[0]["endDateTime"] == "2026-12-04T10:00:00-03:00"
     vinculos = [(path, p) for path, p in c.posts if path.endswith("/relationships")]
     assert vinculos == [("tasks/90001/relationships", {"linkId": 9006, "linkType": "Litigation"}),

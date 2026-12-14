@@ -23,7 +23,7 @@ FORM = urlencode([
     ("Lembretes.Index", "lr"), ("Lembretes[lr].EnvolvidoId", "43"),
     ("Lembretes[lr].ConfiguracoesDeLembretes[x].Id", ""),
 ])
-USUARIOS = {"Maria Karolyne Moraes Malard": 16575, "Paollo Sanchez": 28576}
+USUARIOS = {"Maria Karolyne Moraes Malard": 16575, "Lídia de Souza Rodrigues Fonseca": 16580, "Paollo Sanchez": 28576}
 ETAPAS = [{"nome": "Revisar cadastro", "responsavel": "Maria Karolyne Moraes Malard"},
           {"nome": "Ciência", "responsavel": "Paollo Sanchez"}]
 
@@ -84,6 +84,9 @@ def test_cria_tarefa_com_etapas_so_com_solicitante_e_maria():
     assert passos == ["Revisar cadastro", "Ciência"]
     assert [v for k, v in pares if k.endswith(".ResponsableId")] == ["16575", "28576"]
     assert [v for k, v in pares if k.endswith(".DeadlineCount")] == ["0", "0"]
+    # tipo das etapas: Publicacao / Verificacao (escolha do usuario em 14/12/2026)
+    assert [v for k, v in pares if k.endswith(".TypeId")] == ["subtipo_334"] * 2
+    assert [v for k, v in pares if k.endswith(".TypeText")] == ["Publicação / Verificação"] * 2
     # responsavel do processo (43) virou a Maria; linha vazia saiu; ninguem mais.
     assert {v for k, v in pares if k.endswith("EnvolvidoId")} == {"28576", "16575"}
     assert corpo["Envolvidos[r].EnvolvidoText"] == "Maria Karolyne Moraes Malard"

@@ -1,7 +1,7 @@
 """Tarefas pos-cadastro pela API oficial (POST /tasks), uma por pessoa.
 
 Decisao do usuario em 02/12/2026: a API nao tem etapas ("Gerenciar etapas"),
-entao sao DUAS tarefas: "Revisar" (Maria Karolyne) e "Ciencia" (advogado
+entao sao DUAS tarefas: "Revisar" (revisora, hoje a Lidia) e "Ciencia" (advogado
 responsavel), cada uma vinculada ao processo por /tasks/{id}/relationships.
 O envolvido e' o id de usuario ativo achado em GET /users pelo e-mail da equipe
 (nunca id fixo). Liga com LEGALONE_TAREFA_API=1.
@@ -15,7 +15,10 @@ from datetime import timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-TIPO_DIVERSOS = 4    # GET /updateappointmenttasktypes
+# Publicacao / Verificacao (escolha do usuario em 14/12/2026). Ids conferidos por GET em
+# /updateappointmenttasktypes/5 e /updateappointmenttasksubtypes/334 (prazo padrao do subtipo: 0).
+TIPO_PUBLICACAO = 5
+SUBTIPO_VERIFICACAO = 334
 STATUS_PENDENTE = 0  # GET /appointmentstasksstatus
 # ponytail: offset fixo (Brasil sem horario de verao desde 2019); ZoneInfo se voltar.
 BRASILIA = timezone(timedelta(hours=-3))
@@ -113,7 +116,8 @@ def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigatio
 
     corpo = {
         "description": desc,
-        "typeId": TIPO_DIVERSOS,
+        "typeId": TIPO_PUBLICACAO,
+        "subTypeId": SUBTIPO_VERIFICACAO,
         "status": {"id": STATUS_PENDENTE},
         "startDateTime": _brasilia(tarefa["inicio"]),
         "endDateTime": _brasilia(tarefa["conclusao"]),
