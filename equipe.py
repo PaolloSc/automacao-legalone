@@ -35,8 +35,9 @@ EQUIPE = {
 
 
 # Quem revisa o cadastro (card do Teams, tarefa "Revisar cadastro" e tarefa de
-# correcao). Era a Maria Karolyne; trocado para a Lidia em 14/12/2026.
-REVISORA = "Lídia de Souza Rodrigues Fonseca"
+# correcao). Maria Karolyne. (Lidia chegou a ser trocada em 14/12/2026, mas o
+# usuario voltou atras no mesmo dia; ela segue no EQUIPE caso volte a revisar.)
+REVISORA = "Maria Karolyne Moraes Malard"
 
 
 def _tokens(texto: str) -> set[str]:

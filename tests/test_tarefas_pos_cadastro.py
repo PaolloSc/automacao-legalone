@@ -46,7 +46,7 @@ def test_monta_duas_tarefas_com_prazo_de_dois_dias():
     assert len(tarefas) == 2
 
     revisao, ciencia = tarefas
-    assert revisao["envolvido_nome"] == "Lídia de Souza Rodrigues Fonseca"
+    assert revisao["envolvido_nome"] == "Maria Karolyne Moraes Malard"
     assert "0010481-42.2025.5.03.0097" in revisao["descricao"]
     assert revisao["inicio"] == AGORA
     assert revisao["conclusao"] == AGORA + timedelta(days=2)
@@ -64,7 +64,7 @@ def test_so_uma_tarefa_quando_responsavel_nao_resolve():
         agora=AGORA,
     )
     assert len(tarefas) == 1
-    assert tarefas[0]["envolvido_nome"] == "Lídia de Souza Rodrigues Fonseca"
+    assert tarefas[0]["envolvido_nome"] == "Maria Karolyne Moraes Malard"
 
 
 if __name__ == "__main__":

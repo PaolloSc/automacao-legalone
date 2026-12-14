@@ -1,7 +1,7 @@
 """Tarefas pos-cadastro pela API oficial (POST /tasks), uma por pessoa.
 
 Decisao do usuario em 02/12/2026: a API nao tem etapas ("Gerenciar etapas"),
-entao sao DUAS tarefas: "Revisar" (revisora, hoje a Lidia) e "Ciencia" (advogado
+entao sao DUAS tarefas: "Revisar" (revisora, Maria) e "Ciencia" (advogado
 responsavel), cada uma vinculada ao processo por /tasks/{id}/relationships.
 O envolvido e' o id de usuario ativo achado em GET /users pelo e-mail da equipe
 (nunca id fixo). Liga com LEGALONE_TAREFA_API=1.

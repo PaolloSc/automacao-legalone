@@ -34,8 +34,8 @@ def test_tarefa_correcao_vai_sempre_para_a_maria():
     bot = _bot()
     for quem in ("maria", "advogado"):
         tarefa = bot._montar_tarefa_correcao(dict(DADOS_CORRECAO, quem_recusou=quem), agora=AGORA)
-        assert tarefa["envolvido_nome"] == "Lídia de Souza Rodrigues Fonseca"
-        assert tarefa["envolvido_email"] == "controladoria@carvalhofurtadoadv.com.br"
+        assert tarefa["envolvido_nome"] == "Maria Karolyne Moraes Malard"
+        assert tarefa["envolvido_email"] == "arquivo@carvalhofurtadoadv.com.br"
     assert tarefa["inicio"] == AGORA
     assert tarefa["conclusao"] == AGORA + timedelta(days=2)
 

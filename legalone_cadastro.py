@@ -10933,7 +10933,7 @@ class LegalOneCadastro:
     def _montar_tarefas_pos_cadastro(
         self, dados_processo: dict, agora: datetime | None = None
     ) -> list[dict]:
-        """Revisao da Lidia (equipe.REVISORA) sempre; ciencia do advogado responsavel
+        """Revisao da revisora (equipe.REVISORA, Maria) sempre; ciencia do advogado responsavel
         quando o nome resolve para alguem da equipe. Prazo: 2 dias corridos
         para as duas, combinado com o usuario em 10/09/2026."""
         import legalone_api_tarefa
@@ -11077,7 +11077,7 @@ class LegalOneCadastro:
     def _montar_tarefa_correcao(self, dados_correcao: dict, agora: datetime | None = None) -> dict:
         """A partir do e-mail 'LegalOne - Correcao Necessaria' (disparado pelo
         fluxo do Teams quando alguem clica 'Nao validei'). A correcao vai sempre
-        para a revisora (Maria ate 14/12/2026, depois Lidia), quem quer que tenha recusado."""
+        para a revisora (Maria), quem quer que tenha recusado."""
         agora = agora or datetime.now()
         cnj = dados_correcao.get('cnj', 'N/A')
         motivo = (dados_correcao.get('motivo') or '').strip()
