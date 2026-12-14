@@ -70,6 +70,7 @@ class OutlookMonitorGraph:
     CORRECAO_ASSUNTO = "LegalOne - Correcao Necessaria"
     # Resposta do Financeiro no Teams (card "Qual e o contrato?"): JSON {"cnj", "contrato"}
     CONTRATO_ASSUNTO = "LegalOne - Contrato Respondido"
+    VALIDACAO_ASSUNTO = "LegalOne - Validacao Concluida"
 
     def __init__(
         self,
@@ -198,7 +199,8 @@ class OutlookMonitorGraph:
             f"receivedDateTime ge {data_limite}"
             f" and (contains(subject, '{self.COPILOT_ASSUNTO}')"
             f" or contains(subject, '{self.CORRECAO_ASSUNTO}')"
-            f" or contains(subject, '{self.CONTRATO_ASSUNTO}'))"
+            f" or contains(subject, '{self.CONTRATO_ASSUNTO}')"
+            f" or contains(subject, '{self.VALIDACAO_ASSUNTO}'))"
         )
 
         url = (
@@ -244,8 +246,26 @@ class OutlookMonitorGraph:
             is_correcao = self.CORRECAO_ASSUNTO.lower() in subject.lower()
             is_copilot = self.COPILOT_ASSUNTO.lower() in subject.lower()
             is_contrato = self.CONTRATO_ASSUNTO.lower() in subject.lower()
+            is_validacao = self.VALIDACAO_ASSUNTO.lower() in subject.lower()
 
-            if is_contrato:
+            if is_validacao:
+                if not self._remetente_contrato_ok(sender_addr):
+                    logger.warning(f"[VALIDACAO] Remetente nao autorizado ({sender_addr}) — ignorado")
+                    self.emails_processados.add(chave)
+                    continue
+                json_data = self._extrair_json_do_corpo(corpo)
+                if not json_data or not json_data.get("cnj") or not json_data.get("quem"):
+                    logger.warning(f"[VALIDACAO] Email '{subject}' sem cnj/quem no JSON — ignorado")
+                    continue
+                emails_encontrados.append({
+                    "subject": subject, "sender": sender_addr,
+                    "received_time": msg.get("receivedDateTime", ""), "body": corpo,
+                    "entry_id": msg_id, "forms_link": None, "dados_validacao": json_data,
+                })
+                self.emails_processados.add(chave)
+                logger.info(f"[VALIDACAO] Validacao no Teams: CNJ={json_data['cnj']} quem={json_data['quem']}")
+
+            elif is_contrato:
                 if not self._remetente_contrato_ok(sender_addr):
                     logger.warning(f"[CONTRATO] Remetente nao autorizado ({sender_addr}) — ignorado")
                     self.emails_processados.add(chave)
@@ -337,6 +357,7 @@ class OutlookMonitorGraph:
         logger.info(f"[CONFIG] Assunto Copilot: '{self.COPILOT_ASSUNTO}'")
         logger.info(f"[CONFIG] Assunto correcao: '{self.CORRECAO_ASSUNTO}'")
         logger.info(f"[CONFIG] Assunto contrato: '{self.CONTRATO_ASSUNTO}'")
+        logger.info(f"[CONFIG] Assunto validacao: '{self.VALIDACAO_ASSUNTO}'")
         logger.info(f"[CONFIG] Intervalo: {self.intervalo_checagem}s")
         logger.info("=" * 60)
 

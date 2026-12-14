@@ -10936,6 +10936,7 @@ class LegalOneCadastro:
         """Revisao da Lidia (equipe.REVISORA) sempre; ciencia do advogado responsavel
         quando o nome resolve para alguem da equipe. Prazo: 2 dias corridos
         para as duas, combinado com o usuario em 10/09/2026."""
+        import legalone_api_tarefa
         agora = agora or datetime.now()
         conclusao = agora + timedelta(days=2)
         cnj = dados_processo.get('cnj', 'N/A')
@@ -10943,7 +10944,7 @@ class LegalOneCadastro:
         revisora_email = equipe.EQUIPE[equipe.REVISORA]
         tarefas = [{
             'etapa': 'Revisar cadastro',
-            'descricao': f"Revisar cadastro do processo {cnj}",
+            'descricao': legalone_api_tarefa.descricao_revisao(cnj),
             'envolvido_nome': equipe.REVISORA,
             'envolvido_email': revisora_email,
             'inicio': agora,
@@ -10955,7 +10956,7 @@ class LegalOneCadastro:
             nome, email = responsavel
             tarefas.append({
                 'etapa': 'Ciência',
-                'descricao': f"Processo {cnj} cadastrado — ciência",
+                'descricao': legalone_api_tarefa.descricao_ciencia(cnj),
                 'envolvido_nome': nome,
                 'envolvido_email': email,
                 'inicio': agora,
@@ -11091,6 +11092,31 @@ class LegalOneCadastro:
             'inicio': agora,
             'conclusao': agora + timedelta(days=2),
         }
+
+    def concluir_tarefa_validacao(self, dados_validacao: dict) -> None:
+        """E-mail 'LegalOne - Validacao Concluida' (fluxo do Teams, clique em 'Validei'):
+        marca como Cumprido a tarefa de quem validou. quem = 'revisora' -> 'Revisar
+        cadastro'; 'advogado' -> 'Ciencia'. So pela API; falha so loga aviso."""
+        import legalone_api_tarefa
+        from legalone_api_client import LegalOneApiClient
+
+        cnj = str(dados_validacao.get('cnj') or '').strip()
+        quem = str(dados_validacao.get('quem') or '').strip().lower()
+        montar = {'revisora': legalone_api_tarefa.descricao_revisao,
+                  'advogado': legalone_api_tarefa.descricao_ciencia}.get(quem)
+        if not cnj or not montar:
+            logger.warning(f"   [VALIDACAO] E-mail sem cnj ou com 'quem' invalido ({quem!r}) — ignorado.")
+            return
+        client = LegalOneApiClient.from_env()
+        if not client.configured:
+            logger.warning("   [VALIDACAO] Sem chave da API — nao concluo a tarefa.")
+            return
+        r = legalone_api_tarefa.concluir_tarefa(client, montar(cnj))
+        msg = f"   [VALIDACAO] {quem} validou {cnj}: tarefa {r['estado']}"
+        if r['estado'] in ('OK', 'JA_CONCLUIDA'):
+            logger.info(f"{msg} (id {r['id']}).")
+        else:
+            logger.warning(f"{msg} {r['erro'] or ''} — conferir a mao.")
 
     def _tarefa_correcao_pela_api(self, dados_correcao: dict) -> bool:
         """True = nao precisa cair na tela (criada, ja existia ou resultado incerto:

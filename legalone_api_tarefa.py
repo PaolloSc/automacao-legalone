@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 TIPO_PUBLICACAO = 5
 SUBTIPO_VERIFICACAO = 334
 STATUS_PENDENTE = 0  # GET /appointmentstasksstatus
+STATUS_CUMPRIDO = 1
 # ponytail: offset fixo (Brasil sem horario de verao desde 2019); ZoneInfo se voltar.
 BRASILIA = timezone(timedelta(hours=-3))
 
@@ -43,6 +44,14 @@ def usuario_ativo_por_email(client, email: str) -> int | None:
         if u.get("isActive"):
             return u["id"]
     return None
+
+
+def descricao_revisao(cnj) -> str:
+    return f"Revisar cadastro do processo {cnj}"
+
+
+def descricao_ciencia(cnj) -> str:
+    return f"Processo {cnj} cadastrado — ciência"
 
 
 _NAO_RESPONDEU = object()
@@ -75,6 +84,23 @@ def _garantir_vinculo(client, task_id, link_id, link_type) -> dict:
     if any(r.get("linkId") == link_id and r.get("linkType") == link_type for r in j["value"]):
         return {"estado": "JA_EXISTE", "id": task_id, "erro": None}
     return _vincular(client, task_id, link_id, link_type)
+
+
+def concluir_tarefa(client, descricao: str) -> dict:
+    """Marca como Cumprido a tarefa com essa descricao (a do CNJ). Idempotente.
+    estado: OK | JA_CONCLUIDA | NAO_ENCONTRADA | FALHOU."""
+    existente = _tarefa_existente(client, descricao)
+    if existente is _NAO_RESPONDEU:
+        return {"estado": "FALHOU", "id": None, "erro": "API indisponivel para achar a tarefa"}
+    if not existente:
+        return {"estado": "NAO_ENCONTRADA", "id": None, "erro": None}
+    atual = client.get_json(f"tasks/{existente}") or {}
+    if atual.get("statusId") == STATUS_CUMPRIDO:
+        return {"estado": "JA_CONCLUIDA", "id": existente, "erro": None}
+    status, body = client.patch_json(f"tasks/{existente}", {"statusId": STATUS_CUMPRIDO})
+    if 200 <= status < 300:
+        return {"estado": "OK", "id": existente, "erro": None}
+    return {"estado": "FALHOU", "id": existente, "erro": f"HTTP {status}: {str(body)[:300]}"}
 
 
 def _brasilia(dt) -> str:

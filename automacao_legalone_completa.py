@@ -662,6 +662,10 @@ class AutomacaoLegalOne:
                             f"({'registrado; a troca sai no proximo ciclo' if ok else 'ignorada: sem pendencia ou ja corrigido'}).")
                 return
 
+            if email_data.get('dados_validacao'):
+                self.legalone.concluir_tarefa_validacao(email_data['dados_validacao'])
+                return
+
             if email_data.get('dados_correcao'):
                 logger.info("\n[CORRECAO] Email de correcao (Teams 'Nao validei') — criando tarefa...")
                 self.legalone.criar_tarefa_correcao(email_data['dados_correcao'])
