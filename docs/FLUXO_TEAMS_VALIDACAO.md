@@ -102,7 +102,9 @@ tarefa no LegalOne pro advogado responsável via
 4. **Ramo True (Maria validou):** Microsoft Teams → **"Postar cartão adaptável e aguardar uma resposta"** de novo, agora pro advogado (`advogado_email`), mesmo card (troca o texto do topo pra "Maria validou: sua confirmação final" e mantém um fact "Advogado" com `advogado_nome`).
 
    4.1 **Condição 1** dentro do True — mesma lógica, sobre a resposta *dessa* ação (`Post_adaptive_card_and_wait_for_a_response_1`):
-     - **True (advogado validou):** "Postar mensagem em um chat ou canal" → Postar em: **Canal** → Equipe "Carvalho & Furtado Advogados - geral" → Canal "Processos Validados". Mensagem: `✅ Processo validado — CNJ @{triggerBody()?['cnj']} (Pasta @{triggerBody()?['pasta']}) | Cliente: @{triggerBody()?['cliente']} | Advogado: @{triggerBody()?['advogado_nome']} | Conferido por: Maria Karolyne Moraes e o advogado`
+     - **True (advogado validou):** "Postar mensagem em um chat ou canal" → Postar em: **Canal** → Equipe "Carvalho & Furtado Advogados - geral" → Canal "Processos Validados". Mensagem: `✅ Processo validado — CNJ @{triggerBody()?['cnj']} (Pasta @{triggerBody()?['pasta']}) | Cliente: @{triggerBody()?['cliente']} | Advogado: @{triggerBody()?['advogado_nome']} | Conferido por: @Maria e @advogado` (as duas menções reais, ver abaixo)
+     - **Menções:** antes do "Postar mensagem", dois passos "Obter um token de @menção para um usuário": o 1º com `maria_email`, o 2º ("…1") com `advogado_email`. Na mensagem, os dois "@menção" vêm do conteúdo dinâmico, na ordem Maria, advogado. Sem o token a mensagem sai com texto simples e ninguém é notificado.
+     - **Pendente de teste:** as menções foram adicionadas em 11/12/2026 e ainda não foram exercitadas numa execução real.
      - **False (advogado não validou):** Office 365 Outlook → "Send an email (V2)" — ver seção **E-mail de correção** abaixo, com `quem_recusou: "advogado"` e o motivo vindo de `@{body('Post_adaptive_card_and_wait_for_a_response_1')?['data']?['motivo']}`.
 
 5. **Ramo False (Maria não validou):**
