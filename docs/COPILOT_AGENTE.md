@@ -1,12 +1,12 @@
 # Agente Copilot Studio — Extrator de Dados de Petições
 
-Documentação do agente Microsoft Copilot Studio que alimenta a etapa 1 do pipeline (entrada de dados) como alternativa ao Microsoft Forms.
+Documentação do agente Microsoft Copilot Studio que alimenta a etapa 1 do pipeline (entrada de dados). É a **única entrada** desde 03/12/2026, quando o Microsoft Forms foi extinto.
 
 ---
 
 ## Visão Geral
 
-O agente Copilot Studio substitui o Forms na etapa 1 do fluxo. Advogado interage via chat (web/Teams), envia PDF/DOCX/DOC ou cola texto. Agente extrai os 10 campos base + campos específicos por tipo de cadastro, apresenta para revisão e envia para o bot Python via email estruturado.
+O agente Copilot Studio substituiu o Forms na etapa 1 do fluxo. Advogado interage via chat (web/Teams), envia PDF/DOCX/DOC ou cola texto. Agente extrai os 10 campos base + campos específicos por tipo de cadastro, apresenta para revisão e envia para o bot Python via email estruturado.
 
 ```
 Advogado → Copilot Studio → Power Automate flow → Email → outlook_monitor_graph.py → automacao_legalone_completa.py → LegalOne
@@ -89,7 +89,7 @@ tipo_vinculo, vinculo
 ## Campos por Tipo
 (espelha `pacote_automacao_legalone/forms_mapping.py` — ver `MAPEAMENTO_POR_TIPO`)
 
-> **⚠ Divergência achada em 18/08/2026.** As seções `### RECURSO` e
+> **⚠ Divergência achada em 18/08/2026 (não reverificada desde então; confira o prompt ao vivo antes de confiar).** As seções `### RECURSO` e
 > `### ARQUIVAMENTO COMPLETO` abaixo **não existem mais no prompt ao
 > vivo** — só a palavra "RECURSO" sobrevive, na lista de tipos de
 > cadastro (`## Entrada de Dados`), sem nenhum campo extra associado.
@@ -140,7 +140,7 @@ para perguntas finais ainda não definidas).
   valor_honorarios_favor_escritorio
 
 ## Regras de Preenchimento (o LegalOne rejeita fora disso)
-- `cliente` e `contrario`: SOMENTE O NOME, exatamente como no Forms.
+- `cliente` e `contrario`: SOMENTE O NOME, exatamente como na petição.
   Nunca inclua o papel entre parenteses nem lista de partes.
   ERRADO: "Katia Bela dos Santos Souza (Reclamante/Autora)"
   CERTO:  "Katia Bela dos Santos Souza"
@@ -379,14 +379,23 @@ https://make.powerautomate.com → Fluxos → Soluções → "Enviar Dados da Pe
 ```python
 COPILOT_ASSUNTO = "LegalOne - Dados Extraidos de Peticao"
 
-# Filtro OData duplo (aceita Forms OU Copilot)
+CORRECAO_ASSUNTO = "LegalOne - Correcao Necessaria"
+CONTRATO_ASSUNTO = "LegalOne - Contrato Respondido"
+
+# Filtro OData: so' os tres assuntos (o Forms foi extinto em 03/12/2026)
 filtro = (
     f"receivedDateTime ge {data_limite}"
-    f" and (contains(subject, '{self.assunto_filtro}')"
-    f" or contains(subject, '{self.COPILOT_ASSUNTO}'))"
+    f" and (contains(subject, '{self.COPILOT_ASSUNTO}')"
+    f" or contains(subject, '{self.CORRECAO_ASSUNTO}')"
+    f" or contains(subject, '{self.CONTRATO_ASSUNTO}'))"
 )
 ```
 
+Só o primeiro assunto vem deste agente. `Correcao Necessaria` vem do fluxo de
+validação do Teams ([`FLUXO_TEAMS_VALIDACAO.md`](FLUXO_TEAMS_VALIDACAO.md)) e
+`Contrato Respondido` do fluxo que pergunta o contrato à Lilian (Financeiro).
+
+```python
 Quando email contém `COPILOT_ASSUNTO`:
 - Chama `_extrair_json_do_corpo()` para parsear o JSON
 - Retorna dict com chave `dados_diretos` (não `forms_link`)
@@ -394,22 +403,22 @@ Quando email contém `COPILOT_ASSUNTO`:
 ### Processamento no `automacao_legalone_completa.py`
 
 ```python
-eh_copilot = bool(email_data.get('dados_diretos'))
+if not email_data.get('dados_diretos'):
+    # So' o Copilot traz dados; e-mail sem JSON do agente e' ignorado
+    return
 
-if eh_copilot:
-    # Pula Forms completamente
-    dados_processo = email_data['dados_diretos']
+dados_processo = email_data['dados_diretos']
 
-    # Campos extras automaticamente vão pra outros_dados
-    # (compatibilidade com forms_mapping.py)
-    _campos_base = {'cnj', 'cliente', 'contrario', ...}
-    for chave, valor in list(dados_processo.items()):
-        if chave not in _campos_base and valor:
-            dados_processo['outros_dados'][chave] = valor
-else:
-    # Fluxo Forms original
-    dados_processo = run(self.forms_extractor.extrair_dados_forms(...))
+# Campos extras automaticamente vão pra outros_dados
+# (compatibilidade com forms_mapping.py)
+_campos_base = {'cnj', 'cliente', 'contrario', ...}
+for chave, valor in list(dados_processo.items()):
+    if chave not in _campos_base and valor:
+        dados_processo['outros_dados'][chave] = valor
 ```
+
+Depois do cadastro, o robô aciona a validação no Teams (Maria → advogado → canal)
+e, se o pedido veio sem contrato de honorário, pede o contrato à Lilian.
 
 ## Como Testar
 
@@ -429,9 +438,9 @@ else:
 ### Teste end-to-end (com bot)
 1. Bot Python rodando: `python automacao_legalone_completa.py` (opção 1)
 2. Enviar dados no Copilot Studio (teste ou Teams)
-3. Bot detecta email em até 120min (lookback)
+3. Bot detecta o e-mail no próximo ciclo de 5 min (janela de busca `GRAPH_JANELA_MINUTOS`, padrão 1440)
 4. Log mostra: `[COPILOT] Email do Copilot detectado: CNJ=...`
-5. Bot pula Forms, cadastra direto no LegalOne
+5. Bot cadastra direto no LegalOne com o JSON do e-mail
 
 ## Como Atualizar
 
@@ -458,25 +467,12 @@ Manter nomes de campo idênticos ao mapping para auto-detecção via `_buscar_po
 3. Salvar como nova versão
 4. Voltar ao Studio → Publicar (sincroniza a referência)
 
-## Diferenças vs. Forms
-
-| Aspecto | Forms | Copilot |
-|---------|-------|---------|
-| UI | Formulário estático | Chat conversacional |
-| Entrada | Cliques em opções | Texto livre / arquivo |
-| OCR | Não | Sim (via LLM) |
-| Tipos suportados | Todos | Todos |
-| Validação | Forms | LLM + bot |
-| Email enviado | Notificação Forms | JSON estruturado |
-| Chave no bot | `forms_link` | `dados_diretos` |
-| Caminho no bot | `forms_extractor` scraping | Direto |
-
 ## Troubleshooting
 
 ### Bot não detecta email Copilot
 - Verificar assunto: deve conter `LegalOne - Dados Extraidos de Peticao`
-- Lookback: bot olha últimos 120min — emails mais antigos ignorados
-- Filtro remetente: Copilot ignora `remetente_filtro` (apenas Forms aplica)
+- Janela: bot olha as últimas `GRAPH_JANELA_MINUTOS` (padrão 1440 = 24h) — e-mails mais antigos são ignorados
+- Não há filtro de remetente para o Copilot
 - Log: procurar `[COPILOT]` em `outlook_monitor.log`
 
 ### Flow não executa
@@ -493,8 +489,8 @@ Manter nomes de campo idênticos ao mapping para auto-detecção via `_buscar_po
 - Bot move campos não-base para `outros_dados` automaticamente
 - `forms_mapping.py` tem fast-path: casa primeiro pelo nome interno do
   campo (ex.: `contrato_honorarios`), sem precisar de alias — é o caminho
-  usado pelos dados do Copilot. Só cai nos aliases em texto natural
-  (`"5.honorários em favor do escritório?"`) quando a origem é o Forms.
+  usado pelos dados do Copilot. Os aliases em texto natural
+  (`"5.honorários em favor do escritório?"`) eram do Forms e só servem de reserva.
   Se um campo sumir, confirme que o nome enviado pelo Copilot é
   exatamente igual ao `campo=` do `CampoForms` correspondente.
 
