@@ -395,7 +395,6 @@ Só o primeiro assunto vem deste agente. `Correcao Necessaria` vem do fluxo de
 validação do Teams ([`FLUXO_TEAMS_VALIDACAO.md`](FLUXO_TEAMS_VALIDACAO.md)) e
 `Contrato Respondido` do fluxo que pergunta o contrato à Lilian (Financeiro).
 
-```python
 Quando email contém `COPILOT_ASSUNTO`:
 - Chama `_extrair_json_do_corpo()` para parsear o JSON
 - Retorna dict com chave `dados_diretos` (não `forms_link`)
