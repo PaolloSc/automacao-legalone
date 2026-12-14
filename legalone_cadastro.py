@@ -13508,6 +13508,20 @@ class LegalOneCadastro:
             except Exception:
                 pass
 
+            # 4.1 Regra fixa trabalhista (PJe do grau do processo) antes de gastar brain
+            idx_regra = escolher_card_monitoramento_trt(cnj, cards_text)
+            if idx_regra >= 0:
+                try:
+                    self.page.locator(SEL_USAR).nth(idx_regra).click(timeout=5000)
+                    time.sleep(1.5)
+                    dados['_monitoramento'] = {'status': 'RESOLVIDO', 'indice': idx_regra,
+                                               'confianca': 1.0, 'justificativa': 'regra PJe trabalhista',
+                                               'cards_total': len(cards_text)}
+                    logger.info(f"   [MON] ✅ Card {idx_regra} (PJe) selecionado pela regra")
+                    return
+                except Exception as e:
+                    logger.warning(f"   [MON] Falha ao clicar card da regra #{idx_regra}: {e}")
+
             # 5. Datajud
             datajud_hits: list = []
             try:
@@ -13569,6 +13583,20 @@ class LegalOneCadastro:
                 dados['_monitoramento'] = {'status': 'PENDENTE', 'erro': str(e)}
             except Exception:
                 pass
+
+
+def escolher_card_monitoramento_trt(cnj: str, cards_text: list) -> int:
+    """Regra fixa p/ trabalhista (J=5): usa a fonte 'PJe - Nº Grau' do grau do processo
+    (origem 0000 = 2º grau, senao 1º). Observado em 14/12/2026: todos os trabalhistas ja
+    monitorados do TRT-3 usam PJe. Devolve o indice do card ou -1 (cai no brain)."""
+    import re as _re
+    m = _re.search(r"\.5\.\d{2}\.(\d{4})$", str(cnj or "").strip())
+    if not m:
+        return -1
+    grau = 2 if m.group(1) == "0000" else 1
+    alvo = _re.compile(r"PJe\s*-\s*%d\s*[\u00ba\u00b0o]?\s*Grau" % grau, _re.I)
+    achados = [i for i, t in enumerate(cards_text or []) if alvo.search(t or "")]
+    return achados[0] if len(achados) == 1 else -1
 
 
 def teste_manual():
