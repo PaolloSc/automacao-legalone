@@ -142,6 +142,7 @@ def criar_tarefa(client, tarefa: dict, link_id: int, link_type: str = "Litigatio
 
     corpo = {
         "description": desc,
+        "publishDate": _brasilia(tarefa["inicio"]),  # obrigatorio quando ha subTypeId (HTTP 400 sem ele)
         "typeId": TIPO_PUBLICACAO,
         "subTypeId": SUBTIPO_VERIFICACAO,
         "status": {"id": STATUS_PENDENTE},
