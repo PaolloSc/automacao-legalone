@@ -176,3 +176,24 @@ def test_sem_erro_html_mas_api_nao_confirma_closed_devolve_incerto():
     r = h.arquivar_processo_http(page, DADOS_ARQ, _CadApi(client), _atrasos_pos_post=(0.0,), _sleep=lambda _: None)
 
     assert not r["sucesso"] and r["estado"] == "INCERTO"
+
+
+def _arquiva_simples(outros):
+    cli = _Client([{"id": 77, "folder": "Proc - 0000077"}], [{"closed": True, "folder": "Proc - 0000077"}])
+    page = _Page()
+    dados = {"cnj": "0001666-68.2012.5.03.0111", "outros_dados": {"data_arquivamento": "03/12/2026", **outros}}
+    r = h.arquivar_processo_http(page, dados, _CadApi(cli), _sleep=lambda s: None)
+    return r, page.filled["campos"]
+
+
+def test_arquivamento_simples_grava_honorarios_a_favor_do_escritorio():
+    r, campos = _arquiva_simples({"honorarios_favor_escritorio": "Sim",
+                                  "valor_honorarios_favor_escritorio": "1500,00"})
+    assert r["sucesso"] is True
+    assert campos["ValorHonorarios.Value"] == "1500,00"
+
+
+def test_arquivamento_simples_sem_honorarios_nao_grava_valor():
+    _, campos = _arquiva_simples({"honorarios_favor_escritorio": "Nao",
+                                  "valor_honorarios_favor_escritorio": "1500,00"})
+    assert "ValorHonorarios.Value" not in campos

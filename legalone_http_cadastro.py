@@ -754,6 +754,13 @@ def arquivar_processo_http(page, dados: dict, cad_api,
         if _tem_valor(d.get("motivo_encerramento")):
             campos["MotivoEncerramento"] = str(d.get("motivo_encerramento")).strip()
 
+        # Arquivamento simples: honorarios a favor do escritorio vao no mesmo campo
+        # ValorHonorarios.Value do form (conferido ao vivo em 14/12/2026). "Nao" = nao grava valor.
+        hon_valor = d.get("valor_honorarios_favor_escritorio") or d.get("valor_honorarios")
+        hon_sim = _norm(d.get("honorarios_favor_escritorio") or "sim")
+        if _tem_valor(hon_valor) and hon_sim not in ("nao", "n"):
+            campos["ValorHonorarios.Value"] = str(hon_valor).strip()
+
         edit_url = f"{EDIT_URL}/{proc_id}"
         page.goto(edit_url, wait_until="domcontentloaded", timeout=90000)
         page.wait_for_selector("#IsEncerrado", state="attached", timeout=60000)
