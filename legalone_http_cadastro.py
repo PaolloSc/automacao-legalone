@@ -1041,10 +1041,29 @@ def cadastrar_recurso_http(page, dados: dict, cad_api,
         except Exception:
             payload = {}
 
+        # O form exige cliente e posicao (senao "Campo obrigatorio" x2, achado ao vivo 14/12/2026):
+        # herda o cliente principal do processo de origem.
+        # ponytail: posicao do recurso = posicao do cliente na origem; mapear Recorrente/Recorrido se precisar.
+        parts = client.get_json(f"Lawsuits/{origem_id}/participants") or []
+        parts = parts.get("value", []) if isinstance(parts, dict) else parts
+        cli = next((p for p in parts if p.get("type") == "Customer" and p.get("isMainParticipant")), None) \
+            or next((p for p in parts if p.get("type") == "Customer"), None)
+        if not cli or not cli.get("contactId") or not cli.get("positionId"):
+            return {"sucesso": False, "estado": "FALHOU_ANTES", "id": None, "pasta": None,
+                    "erro": f"Cliente do processo de origem {cnj_origem} nao encontrado para o recurso"}
+
         campos: dict[str, str] = {
             "NumeroCNJ": cnj_recurso,
+            "Cliente.EnvolvidoId": str(cli["contactId"]),
+            "Cliente.EnvolvidoText": str(cli.get("contactName") or ""),
+            "Cliente.PosicaoEnvolvidoId": str(cli["positionId"]),
             **CUSTOM_FIELDS_FORM,
         }
+        con = next((p for p in parts if p.get("type") == "OtherParty" and p.get("isMainParticipant")), None) \
+            or next((p for p in parts if p.get("type") == "OtherParty"), None)
+        if con and con.get("contactId"):  # o form tambem exige o contrario principal
+            campos["Contrario.EnvolvidoId"] = str(con["contactId"])
+            campos["Contrario.EnvolvidoText"] = str(con.get("contactName") or "")
         if _tem_valor(d.get("data_distribuicao")):
             campos["DataDistribuicao"] = str(d["data_distribuicao"]).strip()
         num_turma = d.get("numero_turma") or d.get("numero_vara")

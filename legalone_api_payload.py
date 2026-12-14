@@ -582,6 +582,13 @@ def build_appeal_payload(
     # AppealModel tambem nao tem MonetaryAmountType (tenant real, 21/10/2026).
     payload.pop("MonetaryAmountType", None)
     payload.pop("monetaryAmount", None)
+    # A classe do recurso (Agravo, Recurso Ordinario...) vem em tipo_classe_recurso; o
+    # construtor do processo so tenta natureza/procedimento. Achado ao vivo em 14/12/2026.
+    classe = _achatar_dados(dados).get("tipo_classe_recurso")
+    if classe:
+        classe_id = resolver.resolve_tipo_acao(str(classe).strip())
+        if classe_id:
+            payload["actionTypeId"] = classe_id
     payload["relatedLitigationType"] = "Lawsuit"
     payload["relatedLitigationId"] = related_lawsuit_id
     return payload

@@ -56,6 +56,9 @@ class _Client:
     def get_json(self, path, params=None):
         if path == "Lawsuits":
             return {"value": self.lawsuits_rows}
+        if path.endswith("/participants"):
+            return [{"type": "Customer", "contactId": 1023, "contactName": "Cliente X", "positionId": 1, "isMainParticipant": True},
+                    {"type": "OtherParty", "contactId": 1883, "contactName": "Contrario Y", "positionId": 2, "isMainParticipant": True}]
         if path == "Appeals":
             rows = self.appeals_resps.pop(0) if self.appeals_resps else []
             return {"value": rows}
@@ -142,3 +145,33 @@ def test_erro_html_devolve_falhou_antes_e_sem_confirmacao_devolve_incerto():
     c_inc = _Client([{"id": 9006}], [[], []])
     r_inc = h.cadastrar_recurso_http(p_inc, DADOS_REC, _CadApi(c_inc), _atrasos_pos_post=(0.0,), _sleep=lambda _: None)
     assert not r_inc["sucesso"] and r_inc["estado"] == "INCERTO"
+
+
+def test_cliente_do_recurso_vem_dos_participantes_da_origem():
+    """Form de recurso exige Cliente.EnvolvidoId/PosicaoEnvolvidoId (achado ao vivo em 14/12/2026)."""
+    page = _Page()
+    client = _Client([{"id": 9006, "folder": "Proc - 9006"}],
+                     [[], [{"id": 7701, "folder": "Rec - 7701", "relatedLitigationId": 9006}]])
+    h.cadastrar_recurso_http(page, DADOS_REC, _CadApi(client), _atrasos_pos_post=(0.0,), _sleep=lambda _: None)
+    campos = page.filled["campos"]
+    assert campos["Cliente.EnvolvidoId"] == "1023"
+    assert campos["Cliente.PosicaoEnvolvidoId"] == "1"
+    assert campos["Cliente.EnvolvidoText"] == "Cliente X"
+    assert campos["Contrario.EnvolvidoId"] == "1883"
+    assert campos["Contrario.EnvolvidoText"] == "Contrario Y"
+
+
+def test_classe_do_recurso_vem_de_tipo_classe_recurso():
+    """O Copilot manda a classe em tipo_classe_recurso; antes so natureza/procedimento eram tentados."""
+    from legalone_api_payload import build_appeal_payload
+
+    class R:
+        def __getattr__(self, name):
+            return lambda *a, **kw: None
+
+        def resolve_tipo_acao(self, nome):
+            return {"agravo de instrumento": 29}.get(str(nome).strip().lower())
+
+    p = build_appeal_payload({"cnj": "0001666-68.2012.5.03.0111", "natureza": "Cível",
+                              "tipo_classe_recurso": "Agravo de instrumento"}, R(), related_lawsuit_id=9006)
+    assert p["actionTypeId"] == 29
