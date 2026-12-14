@@ -6,7 +6,7 @@
 
 **Cadastro automático de processos judiciais no LegalOne a partir de petições.**
 
-Recebe dados via Microsoft Forms ou agente Copilot Studio, classifica com IA e cadastra no LegalOne via navegador (Playwright) ou API REST.
+Recebe os dados pelo agente Copilot Studio (o Microsoft Forms foi extinto em 03/12/2026), classifica com IA e cadastra no LegalOne via navegador (Playwright) ou API REST.
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Playwright](https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/python/)
@@ -23,7 +23,8 @@ Recebe dados via Microsoft Forms ou agente Copilot Studio, classifica com IA e c
 
 - [Visão Geral](#-visão-geral)
 - [Arquitetura](#-arquitetura)
-- [Duas Opções de Entrada](#-duas-opções-de-entrada)
+- [Entrada pelo Copilot](#-entrada-pelo-copilot)
+- [Validação no Teams e contrato do Financeiro](#-validação-no-teams-e-contrato-do-financeiro)
 - [Tipos de Cadastro](#-tipos-de-cadastro)
 - [Cadastro inicial: form interno + API oficial](#-cadastro-inicial-form-interno--api-oficial)
 - [O que o bot preenche sozinho](#-o-que-o-bot-preenche-sozinho)
@@ -57,12 +58,11 @@ O gargalo do cadastro de processos é a **entrada manual de dados**. Este projet
 ```mermaid
 flowchart LR
     subgraph Entrada
-        A[Microsoft Forms]
         B[Copilot Studio<br/>PDF/DOCX/texto]
     end
     subgraph Pipeline
         C[Graph API<br/>Monitor de emails]
-        D[Extração<br/>Forms / JSON]
+        D[JSON do<br/>agente]
         E[Claude Brain<br/>Classificação IA]
     end
     subgraph Cadastro
@@ -71,7 +71,6 @@ flowchart LR
         G[API REST oficial<br/>LegalOne]
     end
 
-    A --> C
     B --> C
     C --> D
     D --> E
@@ -85,9 +84,9 @@ flowchart LR
 
 **Fluxo resumido:**
 
-1. **Entrada** — Microsoft Forms **ou** agente Copilot Studio (chat aceita PDF/DOCX/DOC/texto)
+1. **Entrada** — agente Copilot Studio (chat aceita PDF/DOCX/DOC/texto); o Forms foi extinto
 2. **Monitor** — `outlook_monitor_graph.py` lê emails via Microsoft Graph API
-3. **Extração** — `forms_extractor.py` (Forms) ou JSON direto (Copilot)
+3. **Extração** — JSON direto do e-mail do agente (o Power Automate envia `LegalOne - Dados Extraidos de Peticao`)
 4. **Classificação** — `claude_brain.py` identifica o tipo de tarefa
 5. **Enriquecimento** — `datajud_client.py` busca a capa do processo no CNJ pelo
    número (ver [O que o bot preenche sozinho](#-o-que-o-bot-preenche-sozinho))
@@ -97,39 +96,57 @@ flowchart LR
    [Cadastro inicial: form interno + API oficial](#-cadastro-inicial-form-interno--api-oficial)
 
 > [!IMPORTANT]
-> A origem (Forms ou Copilot) existe **só** em `automacao_legalone_completa.py`,
+> A origem dos dados existe **só** em `automacao_legalone_completa.py`,
 > onde se decide *como obter* os dados. Do `dados_processo` em diante o
 > caminho é único — `legalone_cadastro.py` não sabe de onde o dado veio.
 > Garantido por `tests/test_capa_independe_da_origem.py`.
 
 ---
 
-## 🔀 Duas Opções de Entrada
+## 🔀 Entrada pelo Copilot
 
-<table>
-<tr>
-<th>Opção A — Copilot Studio</th>
-<th>Opção B — Webhook OCR</th>
-</tr>
-<tr>
-<td>
+O monitor (`outlook_monitor_graph.py`) lê a caixa a cada 5 min e só reage a três assuntos:
 
-Agente extrai campos via LLM, advogado revisa no chat, Power Automate envia email estruturado para o bot.
+| Assunto do e-mail | Quem manda | O que o robô faz |
+|---|---|---|
+| `LegalOne - Dados Extraidos de Peticao` | agente Copilot (via Power Automate) | cadastra o processo |
+| `LegalOne - Correcao Necessaria` | fluxo de validação do Teams | cria a tarefa de correção para a **Maria** |
+| `LegalOne - Contrato Respondido` | fluxo do Financeiro | grava o contrato que a Lilian informou; a troca sai no próximo ciclo |
 
-**Vantagem:** interface conversacional, zero código pro usuário final.
+O agente extrai os campos da petição, o advogado revisa no chat e o Power Automate
+envia o e-mail estruturado ao robô. Doc do agente:
+[`docs/COPILOT_AGENTE.md`](docs/COPILOT_AGENTE.md).
 
-📄 [`docs/COPILOT_AGENTE.md`](docs/COPILOT_AGENTE.md)
+> [!NOTE]
+> O Microsoft Forms foi **extinto em 03/12/2026**: e-mail de resposta do Forms não
+> entra mais. `forms_mapping.py` continua em uso porque as instruções do agente
+> espelham esse mapeamento; `forms_extractor*.py` ficou sem caminho de entrada.
 
-</td>
-<td>
+Há também o webhook OCR (`peticao_api.py`, FastAPI: PDF/DOCX/DOC → Azure Document
+Intelligence → Groq Llama → cadastro direto), uma entrada alternativa que não
+depende de e-mail e não faz parte do fluxo diário.
 
-`peticao_api.py` (FastAPI) recebe PDF/DOCX/DOC → Azure Document Intelligence (OCR) → Groq Llama (extração) → cadastro direto.
+---
 
-**Vantagem:** elimina dependência de email, totalmente automático.
+## ✅ Validação no Teams e contrato do Financeiro
 
-</td>
-</tr>
-</table>
+**Validação (depois do cadastro).** O robô chama o fluxo "Validacao Teams - Cadastro
+LegalOne" (`TEAMS_VALIDACAO_FLOW_URL`):
+
+1. Card para a **Maria** (`arquivo@`): *Validei* / *Não validei*.
+2. Se ela validou, card para o **advogado responsável**.
+3. Se o advogado também validou, o fluxo posta no canal "Processos Validados",
+   com @menção da Maria e do advogado.
+4. Em qualquer recusa, o fluxo manda o e-mail `LegalOne - Correcao Necessaria`
+   (com `quem_recusou`) e a tarefa de correção vai sempre para a **Maria**.
+
+Detalhes, passo a passo da montagem e testes: [`docs/FLUXO_TEAMS_VALIDACAO.md`](docs/FLUXO_TEAMS_VALIDACAO.md).
+
+**Contrato de honorário.** Quando o pedido não traz contrato, o robô cadastra com o
+provisório `Hon - 0000080/001` e dispara o fluxo "Pedir contrato ao Financeiro (com
+resposta)": um card para a **Lilian** (`financeiro@`) pergunta o contrato certo. A
+resposta volta pelo e-mail `LegalOne - Contrato Respondido` e o robô troca o contrato
+no ciclo seguinte.
 
 ---
 
@@ -263,7 +280,6 @@ Ver [`.env.example`](.env.example). Principais:
 | `LEGALONE_USERNAME` / `LEGALONE_PASSWORD` | Login LegalOne |
 | `AZURE_TENANT_ID` / `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` | Graph API (emails) |
 | `GROQ_API_KEY` | Extração via LLM (grátis) |
-| `FIRECRAWL_API_KEY` | Scraping Forms (opcional) |
 | `AZURE_DOC_INTELLIGENCE_*` | OCR Opção B |
 | `DATAJUD_API_KEY` | Override da chave pública do CNJ (opcional) |
 | `LEGALONE_ERROR_EMAIL_TO` | Quem recebe erro **e** sucesso (lista separada por vírgula) |
@@ -272,8 +288,8 @@ Ver [`.env.example`](.env.example). Principais:
 | `LEGALONE_CADASTRO_HTTP` | `1` faz o cadastro inicial pelo form interno + API oficial (navegador de reserva); `0` só navegador |
 | `LEGALONE_API_CLIENT_ID` / `LEGALONE_API_CLIENT_SECRET` | Chave da API oficial (consulta, contatos, PATCH, conferência) |
 | `LEGALONE_USE_API` | Cadastro **só** pela API oficial — deixe `false`: neste escritório o `POST /lawsuits` é sempre recusado |
-| `FORMS_RESPOSTA_FIXA` | Trava o extrator numa resposta específica do Forms — para reprocessar |
-| `FORMS_RESPOSTA_MINIMA` | Piso da busca pela última resposta; sobrepõe o `resposta_minima` do formulário em `FORMS_TIPOS` (trabalhista 830, cível 232) |
+| `TEAMS_VALIDACAO_FLOW_URL` | URL (secreta) do gatilho do fluxo de validação no Teams |
+| `TEAMS_REVISOR_EMAIL` | Quem recebe o 1º card; padrão: Maria (`equipe.py`) |
 
 > [!WARNING]
 > Nunca commite o `.env`. Ele está no `.gitignore` por padrão.
@@ -313,19 +329,6 @@ python scripts/retrigger_email.py --desmarcar <trecho>
 > Editar o JSON com o bot vivo não adianta: pare o processo (e o supervisor),
 > edite, e só então deixe subir.
 
-### Reprocessar uma resposta específica do Forms
-
-O e-mail do Forms não diz qual resposta é a dele, e a busca normal cai sempre
-na última. Para mirar uma:
-
-```bash
-FORMS_RESPOSTA_FIXA=839 python automacao_legalone_completa.py
-```
-
-> [!WARNING]
-> Rode isso **fora** do supervisor e volte ao normal depois — com a trava
-> ligada, o próximo e-mail que chegar também seria extraído da resposta 839.
-
 ---
 
 ## 🧨 Armadilhas conhecidas
@@ -337,7 +340,6 @@ Cada uma custou uma investigação; estão aqui para não custarem duas.
 | Dois e-mails de erro por petição | o Power Automate manda do próprio usuário para ele mesmo: a mensagem existe em Enviados **e** na Entrada, com `id` diferente. Dedupe é por `internetMessageId` | `outlook_monitor_graph.py` |
 | Campo do LegalOne com "NAO LOCALIZADO" escrito | é o marcador que o agente emite quando não acha; entrou em `_valor_eh_placeholder` | `legalone_cadastro.py` |
 | Lookup fica vazio e o LegalOne recusa salvar | a resposta não existe no catálogo (ex.: "Acordo firmado a pedido do cliente"); abaixo de `SEMELHANCA_MINIMA_LOOKUP` = 0.6 o bot **limpa** em vez de chutar. O log mostra as opções vistas | `legalone_cadastro.py` |
-| Extração do Forms devolve lixo (`cnj='. . .'`) | a tela de respostas não abriu e o código seguia mesmo assim. A URL agora pede `topview=SurveyResults` e falha alto se o campo *Entrevistado* não estiver na tela | `forms_extractor.py` |
 | Seleção "some" do combobox | bento/Kendo só commita por teclado; o preenchimento confere o `*_Id` escondido e refaz com ArrowDown+Enter | `legalone_cadastro.py` |
 | `list index out of range` na jurimetria | tribunal sem nenhum assunto com amostra ≥500; hoje reporta "so 0 assuntos com amostra" | `jurimetria_datajud.py` |
 | Contato duplicado ("Claro S/A" x "Claro S.A.") | a busca `Contacts` da API ignora caixa e acento, mas **não pontuação**; CPF/CNPJ só casa formatado. `procurar_contato` busca por palavras e compara sem pontuação | `legalone_http_cadastro.py` |
@@ -353,7 +355,7 @@ Cada uma custou uma investigação; estão aqui para não custarem duas.
 .
 ├── automacao_legalone_completa.py   # 🎯 Orquestrador principal
 ├── outlook_monitor_graph.py         # 📧 Monitor de emails (Graph API)
-├── forms_extractor.py               # 📝 Extração do Microsoft Forms
+├── forms_extractor.py               # 📝 Extração do Forms (extinto 03/12/2026, sem entrada)
 ├── forms_mapping.py                 # 🗺  Mapeamento de campos por tipo
 ├── claude_brain.py                  # 🧠 Classificação por IA
 ├── legalone_cadastro.py             # 🌐 Cadastro via Playwright (reserva; decisão/recurso/arquivamento)
@@ -373,6 +375,7 @@ Cada uma custou uma investigação; estão aqui para não custarem duas.
 │   └── varredura_formulario.py      # 🔎 Dump de ids/labels da ficha
 ├── docs/
 │   ├── COPILOT_AGENTE.md            # 📖 Doc do agente Copilot Studio
+│   ├── FLUXO_TEAMS_VALIDACAO.md     # ✅ Validação no Teams (Maria → advogado → canal)
 │   ├── jurimetria/                  # 📈 Tabelas de risco (61, uma por tribunal)
 │   └── varredura/                   # 🧾 Ids reais da ficha, por data
 └── tests/                           # ✅ Suíte de testes

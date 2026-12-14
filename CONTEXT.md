@@ -2,7 +2,7 @@
 
 ## Campos da tela de recurso/cadastro do LegalOne (Novajus)
 
-Três campos que o Forms/Copilot às vezes não preenche bem e que o
+Três campos que o Copilot às vezes não preenche bem e que o
 DataJud/CNJ pode complementar — são conceitos distintos, não sinônimos:
 
 - **Órgão** (`OrgaoText`/`OrgaoId`): o **tribunal** em si (ex. "Tribunal de
@@ -196,3 +196,37 @@ inventada. Regra: qualquer nome de campo/endpoint sugerido por IA (Gemini,
 Claude, etc.) ou por documentação de terceiros precisa ser conferido
 contra `legal-one-firms-brazil-api-v10.json` (ou testado ao vivo) antes de
 entrar no código — nunca aceitar de olhos fechados.
+
+## Entrada só pelo Copilot (Forms extinto em 03/12/2026)
+
+O monitor (`outlook_monitor_graph.py`) só lê três assuntos: `LegalOne - Dados
+Extraidos de Peticao` (cadastro, vindo do agente Copilot), `LegalOne - Correcao
+Necessaria` (recusa na validação) e `LegalOne - Contrato Respondido` (resposta da
+Lilian). E-mail de resposta do Forms não entra mais. Onde este glossário diz
+"Forms/Copilot", leia "Copilot"; `forms_mapping.py` segue valendo porque as
+instruções do agente espelham esse mapeamento.
+
+## Validação no Teams (ordem: Maria → advogado → canal)
+
+Vocabulário do fluxo "Validacao Teams - Cadastro LegalOne" (Power Automate;
+`TEAMS_VALIDACAO_FLOW_URL`, doc em `docs/FLUXO_TEAMS_VALIDACAO.md`):
+
+- **1º card**: vai para a Maria (`maria_email`; no código, `TEAMS_REVISOR_EMAIL` ou
+  `equipe.EQUIPE['Maria Karolyne Moraes Malard']`). *Validei* → 2º card.
+- **2º card**: vai para o advogado responsável (`advogado_email`). *Validei* →
+  mensagem no canal "Processos Validados", com @menção dos dois.
+- **Recusa** (de qualquer um): e-mail `LegalOne - Correcao Necessaria` com JSON
+  (`cnj`, `pasta`, `advogado_email`, `advogado_nome`, `quem_recusou`, `motivo`);
+  `criar_tarefa_correcao` cria a tarefa e ela vai **sempre para a Maria**
+  (`_montar_tarefa_correcao`).
+- Cada execução do fluxo guarda a definição com que começou: editar o fluxo não
+  muda uma execução que já está esperando resposta.
+
+## Contrato de honorário via Financeiro (Lilian)
+
+Sem contrato no pedido, o cadastro usa o provisório `Hon - 0000080/001` e o robô
+chama o fluxo "Pedir contrato ao Financeiro (com resposta)" (`[CONTRATO-FINANCEIRO]`
+no log): card para `financeiro@` (Lilian) esperando a resposta. A resposta volta
+como `LegalOne - Contrato Respondido` (`[CONTRATO] Financeiro respondeu ...`) e a
+troca do contrato sai no ciclo seguinte. Execuções antigas que ninguém respondeu
+ficam "Running" no Power Automate e podem ser canceladas.
