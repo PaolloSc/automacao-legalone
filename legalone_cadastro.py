@@ -246,6 +246,26 @@ def _escolher_tipo_consulta(tipos: list, grau: str) -> str:
     return r[0] if r else ''
 
 
+_UF_BARRA = re.compile(r'\s*/\s*[A-Z]{2}\b')
+
+
+def _candidatos_sem_uf(candidatos: list) -> list:
+    """Para cada candidato 'Cidade/UF' poe antes a versao sem o '/UF'.
+
+    O catalogo de Foro/Cidade guarda so' o nome ('São Paulo'); digitar
+    'São Paulo/SP' nao achava nada, e o ultimo recurso (digitar 'São') mostra
+    so' as 10 primeiras opcoes em ordem alfabetica — 'São Paulo' ficava de
+    fora e o bot gravava 'São Carlos' (ao vivo, TJSP 15/12/2026). O original
+    continua na lista (pontuacao) e a 1a posicao e' o que se digita na busca.
+    """
+    saida: list = []
+    for c in candidatos:
+        for v in (_UF_BARRA.sub('', c).strip(), c):
+            if v and v not in saida:
+                saida.append(v)
+    return saida
+
+
 def _resolver_pedido_catalogo(nome: str) -> str:
     """Converte texto livre do Copilot/Forms para a opção canônica do LegalOne."""
     original = str(nome or "").strip()
@@ -7982,6 +8002,7 @@ class LegalOneCadastro:
                 c.strip() for c in self._SEPARADOR_OPCOES.split(str(busca or valor))
                 if c.strip()
             ] or [str(valor)]
+            candidatos = _candidatos_sem_uf(candidatos)
             candidatos = [self._expandir_abreviacoes(c) for c in candidatos]
             # timeout curto: campo fora de tela/painel fechado gastava 90s por
             # lookup (5 campos = 7min na tela de novo recurso, 14/08/2026)
