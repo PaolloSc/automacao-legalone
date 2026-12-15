@@ -11400,7 +11400,12 @@ class LegalOneCadastro:
             dados_recurso = dict(dados_processo or {})
             if not self._valor_limpo(dados_recurso.get('vinculo')):
                 dados_recurso['vinculo'] = dados_recurso.get('cnj')
-            return self._fluxo_recurso_civel(dados_recurso)
+            ok = self._fluxo_recurso_civel(dados_recurso)
+            # o fluxo trabalha numa copia: devolve o que o e-mail precisa saber
+            for chave in ('monitoramento_selo', 'numero_pasta'):
+                if dados_recurso.get(chave) and isinstance(dados_processo, dict):
+                    dados_processo[chave] = dados_recurso[chave]
+            return ok
 
         # Civel: recurso e' um registro NOVO dentro da pasta de origem
         # ('Novo recurso' na barra de acoes), nao alteracao do processo (trabalhista)

@@ -106,6 +106,37 @@ def _id_opcional(valor):
     return int(valor)
 
 
+def aviso_monitoramento_descartado(dados_processo: dict | None) -> dict | None:
+    """Aviso para o e-mail quando o LegalOne descartou o monitoramento ao salvar.
+
+    O bot clica em 'solicitar' e loga sucesso, mas o selo final do recurso e'
+    'Monitoramento não solicitado' (CNJ que o tribunal nao conhece / fora da
+    consulta publica). Sem este aviso, ninguem fica sabendo que o recurso nasceu
+    sem monitoramento. So' dispara para NAO_SOLICITADO — DESCONHECIDO nao alarma.
+    """
+    dados = dados_processo or {}
+    if dados.get('monitoramento_selo') != 'NAO_SOLICITADO':
+        return None
+    cnj = dados.get('cnj') or 'N/A'
+    pasta = dados.get('numero_pasta') or 'N/A'
+    return {
+        'prefixo_assunto': '[SEM MONITORAMENTO] ',
+        'html': (
+            '<div style="margin-top:12px;padding:12px;border-left:4px solid #cc0000;'
+            'background:#fdecec;color:#8b0000;"><strong>⚠ Monitoramento NÃO SOLICITADO</strong>'
+            f'<p>O recurso do CNJ {cnj} (pasta {pasta}) foi criado, mas o LegalOne descartou '
+            'o pedido de monitoramento ao salvar — em geral o tribunal não reconhece o número '
+            'ou o processo não está na consulta pública.</p>'
+            '<p><strong>Ação necessária:</strong> abra o recurso no LegalOne, entre em '
+            '<em>Ir para edição</em> e solicite o monitoramento manualmente (ou confirme o CNJ).</p></div>'
+        ),
+        'texto': (
+            f'ATENÇÃO: monitoramento NÃO SOLICITADO — o LegalOne descartou o pedido do CNJ {cnj} '
+            f'(pasta {pasta}). Solicite manualmente na edição do recurso.\n'
+        ),
+    }
+
+
 def rotulos_email_sucesso(
     dados_processo: dict | None,
     pasta_existente: str | None = None,
@@ -1620,6 +1651,10 @@ class AutomacaoLegalOne:
 </div>
 """
 
+        aviso_mon = aviso_monitoramento_descartado(dados_processo)
+        if aviso_mon:
+            mon_html += aviso_mon['html']
+
         qa_html = ""
         if qa_warnings:
             lis = "".join(f"<li>{w}</li>" for w in qa_warnings[:30])
@@ -1675,6 +1710,7 @@ class AutomacaoLegalOne:
             f"Pedidos: {preenchidos}/{total}\n"
             f"QA Warnings: {len(qa_warnings)}\n"
             f"Monitoramento: {status_mon or 'N/A'}\n"
+                    + (aviso_mon['texto'] if aviso_mon else '')
         )
 
         destinatarios = list(self._destinatarios_erro())
@@ -1692,7 +1728,7 @@ class AutomacaoLegalOne:
 
         self._enviar_notificacao({
             'cnj': cnj,
-            'subject': rotulos['assunto'],
+            'subject': (aviso_mon['prefixo_assunto'] if aviso_mon else '') + rotulos['assunto'],
             'text': texto,
             'html': html,
             'to': destinatarios,
