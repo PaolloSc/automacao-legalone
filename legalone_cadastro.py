@@ -272,6 +272,22 @@ def _tipo_acao_por_sigla(valor):
     return SIGLAS_TIPO_ACAO.get(chave, valor)
 
 
+def _classificar_selo_monitoramento(texto):
+    """Estado do painel 'Monitorar movimentações' da pagina do recurso.
+
+    NAO_SOLICITADO: o LegalOne descartou o pedido ao salvar (CNJ que o tribunal
+    nao conhece / fora da consulta publica) — visto ao vivo em 15/12/2026.
+    SOLICITADO: 'Necessita ação' ou 'Monitoramento configurado' (pedido aceito). Qualquer outro texto e'
+    DESCONHECIDO: nao se chuta estado que nunca foi observado.
+    """
+    n = _normalizar_pedido(texto or '')
+    if 'nao solicitado' in n:
+        return 'NAO_SOLICITADO'
+    if 'necessita acao' in n or 'monitoramento configurado' in n:
+        return 'SOLICITADO'
+    return 'DESCONHECIDO'
+
+
 _INSTANCIAS_SUPERIORES = {'cjf', 'cnj', 'stf', 'stj'}
 _INSTANCIA_POR_SEGMENTO_SUPERIOR = {'1': 'STF', '2': 'CNJ', '3': 'STJ'}
 
@@ -9894,7 +9910,7 @@ class LegalOneCadastro:
         logger.info(f"   ℹ Vinculado a: {atual!r} (Forms diz {tipo_vinculo!r}) — não mexo")
         self._checar_vinculo('tipo de vínculo')
 
-        self._configurar_monitoramento(dados)
+        self._monitoramento_pedido = bool(self._configurar_monitoramento(dados))
         self._checar_vinculo('painel de monitoramento')
 
         # Justiça (CNJ) destrava Instância → Classe/Assunto e, com a UF, o Foro.
@@ -10177,7 +10193,53 @@ class LegalOneCadastro:
 
         self._capturar_numero_pasta(dados)
         logger.info(f"\n✅ [RECURSO CÍVEL] recurso {cnj_recurso} criado e confirmado na busca")
+        if getattr(self, '_monitoramento_pedido', False):
+            dados['monitoramento_selo'] = self._verificar_selo_monitoramento(cnj_recurso)
         return True
+
+    def _verificar_selo_monitoramento(self, cnj: str) -> str:
+        """Abre o recurso recem-salvo e le o selo do painel de monitoramento.
+
+        Clicar em 'solicitar' nao prova nada: o LegalOne descarta o pedido ao
+        salvar quando o tribunal nao conhece o CNJ, e o log dizia 'solicitado'
+        igual. Roda logo apos _existe_processo_na_busca, com a lista de
+        resultados na tela; com mais de um resultado pega o de maior id (o
+        recem-criado). Nunca levanta: devolve o estado ou 'DESCONHECIDO'.
+        """
+        try:
+            ids = self.page.evaluate(
+                """() => Array.from(document.querySelectorAll('a[href*="/processos/processos/details/"]'))
+                    .map(a => parseInt((a.getAttribute('href').match(/details\\/(\\d+)/) || [])[1], 10))
+                    .filter(Number.isFinite)""") or []
+            if not ids:
+                logger.warning("   ⚠ selo do monitoramento: nao achei o link do recurso na busca")
+                return 'DESCONHECIDO'
+            self.page.goto(
+                f'https://carvalhofurtadoadv.novajus.com.br/processos/processos/details/{max(ids)}',
+                wait_until='domcontentloaded', timeout=25000)
+            texto = ''
+            for _ in range(8):  # o painel carrega depois do DOM
+                texto = self.page.evaluate(
+                    """() => { const e = Array.from(document.querySelectorAll('*'))
+                        .filter(x => /Monitorar movimenta/.test(x.innerText || '') && x.children.length < 6)
+                        .slice(-1)[0]; return e && e.parentElement ? e.parentElement.innerText.trim() : ''; }""") or ''
+                if _classificar_selo_monitoramento(texto) != 'DESCONHECIDO':
+                    break
+                time.sleep(1.5)
+            estado = _classificar_selo_monitoramento(texto)
+        except Exception as e:
+            logger.warning(f"   ⚠ selo do monitoramento: nao consegui ler ({e})")
+            return 'DESCONHECIDO'
+        if estado == 'NAO_SOLICITADO':
+            logger.warning(
+                f"   ⚠ MONITORAMENTO NAO SOLICITADO: o LegalOne descartou o pedido de {cnj} ao salvar "
+                "(CNJ que o tribunal nao conhece ou fora da consulta publica) — "
+                "o recurso foi criado SEM monitoramento")
+        elif estado == 'SOLICITADO':
+            logger.info("   ✓ Selo do monitoramento no recurso salvo: solicitado")
+        else:
+            logger.warning(f"   ⚠ selo do monitoramento em estado nao reconhecido: {texto[:120]!r}")
+        return estado
 
     def _existe_processo_na_busca(self, numero: str) -> bool | None:
         """Evidencia no sistema: o numero aparece na pesquisa de processos?
