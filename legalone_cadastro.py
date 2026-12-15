@@ -213,6 +213,39 @@ def _normalizar_pedido(s: str) -> str:
     return s.strip().lower()
 
 
+def _ranquear_tipos_consulta(tipos: list, grau: str) -> list:
+    """Tipos de consulta do painel 'Monitorar movimentações' que dispensam
+    credencial, do mais ao menos promissor: casa 'número' + (CNJ|processo),
+    nunca 'login/senha', nunca outro grau explícito.
+
+    A lista varia por tribunal e nao diz quais opcoes pedem campos extras
+    (ao vivo, TJMG 15/12/2026: 'Projudi - Número CNJ' habilita o botao;
+    'Consulta Unificada - Número CNJ' pede instancia; 'JPe - Themis - 2º Grau'
+    pede tribunal/comarca/ano/complemento e nunca habilita). Por isso a ordem
+    e' so' heuristica — quem chama tenta uma a uma ate o botao habilitar.
+    """
+    def ok(t):
+        n = _normalizar_pedido(t)
+        return ('numero' in n and ('processo' in n or 'cnj' in n)
+                and 'login' not in n and 'senha' not in n)
+
+    def grau_de(t):
+        n = _normalizar_pedido(t)
+        return next((g for g in '12' if f'{g}o grau' in n or f'{g} grau' in n), '')
+
+    cands = [t for t in tipos if ok(t) and not (grau and grau_de(t) not in ('', grau))]
+    # 'Número CNJ' antes; depois, o grau certo antes do sem grau; empate = ordem da lista
+    cands.sort(key=lambda t: ('cnj' not in _normalizar_pedido(t),
+                              not (grau and grau_de(t) == grau)))
+    return cands
+
+
+def _escolher_tipo_consulta(tipos: list, grau: str) -> str:
+    """Melhor candidata de `_ranquear_tipos_consulta` ('' se nao houver)."""
+    r = _ranquear_tipos_consulta(tipos, grau)
+    return r[0] if r else ''
+
+
 def _resolver_pedido_catalogo(nome: str) -> str:
     """Converte texto livre do Copilot/Forms para a opção canônica do LegalOne."""
     original = str(nome or "").strip()
@@ -8936,6 +8969,22 @@ class LegalOneCadastro:
     }
 
     @classmethod
+    def _uf_do_cnj(cls, cnj) -> str | None:
+        """Sigla da UF do tribunal estadual (TJ), pelo proprio CNJ; None nos demais.
+
+        Sem UF, Foro e Cidade ficam somente-leitura e a lista nunca abre
+        (ao vivo 15/12/2026: ro=true com UF vazia, ro=false depois de MG).
+        TRT/TRF/STJ cobrem varios estados — nesses nao se adivinha.
+        """
+        try:
+            from jurimetria_datajud import alias_do_cnj
+            alias = alias_do_cnj(str(cnj or ''))
+        except Exception:
+            return None
+        m = re.match(r'^tj([a-z]{2,3})$', alias or '')
+        return ('DF' if m.group(1) == 'dft' else m.group(1).upper()) if m else None
+
+    @classmethod
     def _orgao_do_cnj(cls, cnj) -> str | None:
         """Nome do tribunal por extenso, pro catalogo 'Orgao' do LegalOne.
 
@@ -9600,44 +9649,47 @@ class LegalOneCadastro:
                 tipos = []
             if not tipos:
                 time.sleep(0.5)
-        por_numero = [t for t in tipos if 'numero do processo' in _normalizar_pedido(t)]
-        escolha = next((t for t in por_numero if grau and f'{grau}' in t and 'grau' in t.lower()),
-                       next((t for t in por_numero
-                             if _normalizar_pedido(t) == 'numero do processo'), ''))
-        if not escolha:
+        candidatos = _ranquear_tipos_consulta(tipos, grau)
+        if not candidatos:
             logger.warning("   ⚠ monitoramento: nenhum tipo de consulta por número do processo")
             return False
-        try:
-            self.page.select_option('#movements-monitoring-field-tipoconsulta-id', label=escolha)
-            logger.info(f"   ✓ Monitoramento/Tipo de consulta: {escolha}")
-            # O botao so' habilita depois do 'change' da selecao acima assentar.
-            limite_btn = time.time() + 5
-            habilitado = False
-            while time.time() < limite_btn:
-                try:
-                    habilitado = not self.page.eval_on_selector(
-                        '#movements-monitoring-next-button-id', 'el => el.disabled')
-                except Exception:
-                    habilitado = False
-                if habilitado:
-                    break
-                time.sleep(0.3)
-            btn = self.page.query_selector('#movements-monitoring-next-button-id')
-            if btn and habilitado:
-                btn.click()
+        for escolha in candidatos:
+            try:
+                self.page.select_option('#movements-monitoring-field-tipoconsulta-id', label=escolha)
+                # alguns tipos (Consulta Unificada) pedem a instancia antes de liberar o botao
+                inst_opcoes = self.page.evaluate(
+                    """() => { const s = document.getElementById('movements-monitoring-field-instancia-id');
+                        return s && s.offsetParent ? Array.from(s.options).map(o => o.text.trim()) : []; }""")
+                alvo = next((o for o in inst_opcoes if grau and o.startswith(grau)), '')
+                if alvo:
+                    self.page.select_option('#movements-monitoring-field-instancia-id', label=alvo)
+                # O botao so' habilita depois do 'change' assentar; se nao habilitar,
+                # o tipo pede campos que nao preenchemos — tenta o proximo.
+                limite_btn = time.time() + 4
+                habilitado = False
+                while time.time() < limite_btn and not habilitado:
+                    try:
+                        habilitado = not self.page.eval_on_selector(
+                            '#movements-monitoring-next-button-id', 'el => el.disabled')
+                    except Exception:
+                        habilitado = False
+                    if not habilitado:
+                        time.sleep(0.3)
+                if not habilitado:
+                    logger.info(f"   ↪ Tipo '{escolha}' não habilitou o botão — tentando o próximo")
+                    continue
+                self.page.click('#movements-monitoring-next-button-id', timeout=5000)
                 time.sleep(2)
-                erro = self.page.query_selector('#movements-error-message:not([hidden])')
-                if erro:
-                    logger.warning("   ⚠ monitoramento recusado pelo LegalOne (tipo em manutenção)")
-                    return False
+                if self.page.query_selector('#movements-error-message:not([hidden])'):
+                    logger.info(f"   ↪ Tipo '{escolha}' recusado (em manutenção) — tentando o próximo")
+                    continue
+                logger.info(f"   ✓ Monitoramento/Tipo de consulta: {escolha}")
                 logger.info("   ✓ Monitoramento solicitado")
-            elif btn:
-                logger.warning("   ⚠ monitoramento: botão continuou desabilitado após selecionar")
-                return False
-            return True
-        except Exception as e:
-            logger.warning(f"   ⚠ monitoramento/tipo de consulta: {e}")
-            return False
+                return True
+            except Exception as e:
+                logger.warning(f"   ⚠ monitoramento/tipo '{escolha}': {e}")
+        logger.warning("   ⚠ monitoramento: nenhum tipo de consulta aceito pelo LegalOne")
+        return False
 
     def _selecionar_vinculo(self, numero: str, forcar: bool = False) -> bool:
         """Escolhe a pasta de origem no lookup 'Vinculado a' — só por teclado.
@@ -9766,6 +9818,12 @@ class LegalOneCadastro:
             justica = self._justica_do_cnj(cnj_recurso)
             if justica:
                 dados['justica'] = justica
+        # UF destrava Foro/Cidade; o Forms as vezes nao manda (campo vazio/'NAO LOCALIZADO').
+        if not obter('uf'):
+            uf = self._uf_do_cnj(cnj_recurso)
+            if uf:
+                dados['uf'] = uf
+                logger.info(f"   ↪ UF derivada do CNJ: {uf}")
         # 'Vara/turma' (#NumeroVaraTurma) aceita só o NÚMERO — mandar
         # "Gab. 01 - 6ª Câmara de Direito Privado" inteiro fazia o POST voltar
         # com o campo invalido. O catalogo do lookup Vara guarda so' o nome
