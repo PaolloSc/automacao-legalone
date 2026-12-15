@@ -8958,9 +8958,12 @@ class LegalOneCadastro:
     # Segmento do CNJ (digito J) -> 'Justica (CNJ)' na ficha. Res. CNJ 65/2008.
     # Nao precisa de consulta: o proprio numero do processo diz.
     _JUSTICA_POR_SEGMENTO = {
-        '1': 'Supremo Tribunal Federal',
-        '2': 'Conselho Nacional de Justiça',
-        '3': 'Superior Tribunal de Justiça',
+        # O catalogo so' tem 'Superiores' p/ STF/CNJ/STJ (opcoes: Trabalho,
+        # Eleitoral, Estadual, Federal, Militar, Superiores); o nome do tribunal
+        # por extenso pontuava <0.6 e o campo ficava vazio (15/12/2026).
+        '1': 'Superiores',
+        '2': 'Superiores',
+        '3': 'Superiores',
         '4': 'Justiça Federal',
         '5': 'Justiça do Trabalho',
         '6': 'Justiça Eleitoral',

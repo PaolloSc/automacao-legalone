@@ -16,7 +16,11 @@ def test_segmento_vira_justica():
     assert L._justica_do_cnj("0001623-21.2011.5.08.0114") == "Justiça do Trabalho"
     assert L._justica_do_cnj("5014928-36.2025.8.13.0686") == "Justiça Estadual"
     assert L._justica_do_cnj("0000123-45.2024.4.06.0000") == "Justiça Federal"
-    assert L._justica_do_cnj("0000123-45.2024.3.00.0000") == "Superior Tribunal de Justiça"
+    # catalogo 'Justiça (CNJ)' do LegalOne so' tem 'Superiores' p/ STF/CNJ/STJ
+    # (ao vivo 15/12/2026): o nome do tribunal por extenso saia vazio (<0.6)
+    assert L._justica_do_cnj("0000123-45.2024.3.00.0000") == "Superiores"
+    assert L._justica_do_cnj("0000123-45.2024.1.00.0000") == "Superiores"
+    assert L._justica_do_cnj("0000123-45.2024.2.00.0000") == "Superiores"
 
 
 def test_numero_invalido_nao_chuta():
