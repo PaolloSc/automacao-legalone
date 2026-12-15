@@ -9663,6 +9663,21 @@ class LegalOneCadastro:
                 alvo = next((o for o in inst_opcoes if grau and o.startswith(grau)), '')
                 if alvo:
                     self.page.select_option('#movements-monitoring-field-instancia-id', label=alvo)
+                # Campos extras do tipo aparecem ~0.4s depois e re-desabilitam o botao
+                # (ao vivo, STJ 15/12/2026: 'Classe' surge apos o botao habilitar por
+                # instantes — o clique estourava). Espera assentar antes de decidir.
+                time.sleep(1.2)
+                pede_classe = self.page.evaluate(
+                    """() => { const e = document.getElementById('movements-monitoring-field-classe-id');
+                        return !!(e && e.offsetParent && !e.value); }""")
+                if pede_classe:
+                    classe = self._obter_de_forms(dados, 'tipo_classe_recurso', 'classe')
+                    if not classe:
+                        logger.info(f"   ↪ Tipo '{escolha}' pede a Classe e o Forms não trouxe — tentando o próximo")
+                        continue
+                    self.page.fill('#movements-monitoring-field-classe-id', classe)
+                    self.page.press('#movements-monitoring-field-classe-id', 'Tab')  # o botao so' libera no blur
+                    logger.info(f"   ↪ Classe do monitoramento: {classe}")
                 # O botao so' habilita depois do 'change' assentar; se nao habilitar,
                 # o tipo pede campos que nao preenchemos — tenta o proximo.
                 limite_btn = time.time() + 4
