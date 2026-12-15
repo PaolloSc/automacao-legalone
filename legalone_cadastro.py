@@ -272,6 +272,26 @@ def _tipo_acao_por_sigla(valor):
     return SIGLAS_TIPO_ACAO.get(chave, valor)
 
 
+_INSTANCIAS_SUPERIORES = {'cjf', 'cnj', 'stf', 'stj'}
+_INSTANCIA_POR_SEGMENTO_SUPERIOR = {'1': 'STF', '2': 'CNJ', '3': 'STJ'}
+
+
+def _instancia_para_superiores(justica, instancia_forms, cnj):
+    """Instancia derivada do CNJ quando a Justica e' 'Superiores'; None = nao mexer.
+
+    Com Justica 'Superiores' o catalogo de Instancia so' tem CJF, CNJ, STF e STJ
+    (ao vivo, 15/12/2026) — o '2º Grau' que o Forms costuma mandar nao existe ali
+    e o campo ficava vazio. O digito J do CNJ diz qual (1 STF, 2 CNJ, 3 STJ).
+    Instancia valida vinda do Forms (inclusive CJF, que nao tem J) e' respeitada.
+    """
+    if _normalizar_pedido(justica or '') != 'superiores':
+        return None
+    if _normalizar_pedido(instancia_forms or '') in _INSTANCIAS_SUPERIORES:
+        return None
+    d = re.sub(r'\D', '', str(cnj or ''))
+    return _INSTANCIA_POR_SEGMENTO_SUPERIOR.get(d[13]) if len(d) == 20 else None
+
+
 _UF_BARRA = re.compile(r'\s*/\s*[A-Z]{2}\b')
 
 
@@ -9883,6 +9903,12 @@ class LegalOneCadastro:
             justica = self._justica_do_cnj(cnj_recurso)
             if justica:
                 dados['justica'] = justica
+        # Justica 'Superiores': a Instancia valida e' STF/CNJ/STJ/CJF, nao '2º Grau'.
+        inst_sup = _instancia_para_superiores(
+            dados.get('justica') or obter('justica'), obter('instancia'), cnj_recurso)
+        if inst_sup:
+            dados['instancia'] = inst_sup
+            logger.info(f"   ↪ Instância derivada do CNJ: {inst_sup}")
         # UF destrava Foro/Cidade; o Forms as vezes nao manda (campo vazio/'NAO LOCALIZADO').
         if not obter('uf'):
             uf = self._uf_do_cnj(cnj_recurso)
