@@ -246,6 +246,32 @@ def _escolher_tipo_consulta(tipos: list, grau: str) -> str:
     return r[0] if r else ''
 
 
+# Siglas forenses -> nome EXATO no catalogo 'Tipo de ação' dos recursos do LegalOne.
+# O catalogo guarda so' o nome por extenso: buscar 'REsp' devolve 0 opcoes (ao vivo,
+# 15/12/2026). Catalogo lido de LookupTipoAcaoRecInc?idTipo=1&pageSize=500 (23 itens);
+# tests/test_tipo_acao_siglas.py confere cada destino contra essa lista.
+# Fora de proposito: 'AP' (Apelação no civel, Agravo de petição no trabalho).
+SIGLAS_TIPO_ACAO = {
+    'resp': 'Recurso Especial', 'aresp': 'Agravo em Recurso Especial',
+    're': 'Recurso Extraordinário', 'are': 'Agravo em Recurso Extraordinário',
+    'eresp': 'Embargos de Divergência', 'agint': 'Agravo Interno',
+    'agrg': 'Agravo Regimental', 'edcl': 'Embargos de Declaração',
+    'ai': 'Agravo de instrumento', 'rr': 'Recurso de Revista', 'ro': 'Recurso Ordinário',
+    'airr': 'Agravo de instrumento em recurso de revista',
+    'airo': 'Agravo de instrumento em recurso ordinário',
+    'rese': 'Recurso em Sentido Estrito', 'ri': 'Recurso Inominado',
+}
+
+
+def _tipo_acao_por_sigla(valor):
+    """'REsp' / 'R.Esp.' -> 'Recurso Especial'. So' troca quando o valor INTEIRO e'
+    uma sigla conhecida; nome por extenso e texto livre passam intactos."""
+    if not valor:
+        return valor
+    chave = re.sub(r'[^a-z]', '', _normalizar_pedido(valor))
+    return SIGLAS_TIPO_ACAO.get(chave, valor)
+
+
 _UF_BARRA = re.compile(r'\s*/\s*[A-Z]{2}\b')
 
 
@@ -9917,6 +9943,8 @@ class LegalOneCadastro:
             ('Responsavel_Envolvido', ('advogado',)),
         ):
             valor = obter(*campos)
+            if base == 'TipoAcao':
+                valor = _tipo_acao_por_sigla(valor)
             if valor and self._estado_campo(f'{base}Id') == 'vazio':
                 busca = busca_vara if base == 'Vara' else None
                 self._preencher_lookup_por_id(f'{base}Text', f'{base}Id', valor, busca=busca)
