@@ -579,3 +579,58 @@ def test_se_o_passo_de_evidencia_falha_nada_e_marcado_nem_a_leitura_cai(c):
 def test_pagina_mostra_evidencia_e_aviso_de_sem_evidencia(c):
     h = c.get("/").text
     assert "j.evidencias" in h and "j.sem_evidencia" in h
+
+
+# ---- normalizacao: a IA oscila no FORMATO (medido 16/12), nao no conteudo; o codigo padroniza
+@pytest.mark.parametrize("entrada,esperado", [
+    ("R$ 54.669,06", "R$ 54.669,06"), ("54.669,06", "R$ 54.669,06"), ("54669.06", "R$ 54.669,06"),
+    ("R$1.538.313,83", "R$ 1.538.313,83"), ("1.538.313,83", "R$ 1.538.313,83"), ("R$ 10.000,00", "R$ 10.000,00"),
+    ("NAO LOCALIZADO", "NAO LOCALIZADO"), ("", ""), ("sem valor", "sem valor"),
+])
+def test_valor_da_causa_sai_sempre_no_mesmo_formato(entrada, esperado):
+    assert cf._normalizar({"valor_causa": entrada}, "")["valor_causa"] == esperado
+
+
+@pytest.mark.parametrize("entrada,esperado", [
+    ("MUNICÍPIO DE BETIM", "Município de Betim"),
+    ("RESIDENCIAL BARCELONA INCORPORAÇÕES SPE LTDA", "Residencial Barcelona Incorporações SPE Ltda"),
+    ("METALÚRGICA IMAGINÁRIA S/A", "Metalúrgica Imaginária S/A"),
+    ("MARIA EXEMPLO DA SILVA SANTOS", "Maria Exemplo da Silva Santos"),
+    ("Maria Exemplo da Silva Santos", "Maria Exemplo da Silva Santos"),   # ja' no padrao: intacto
+    ("Franquia Exemplo Livros e Idiomas Ltda.", "Franquia Exemplo Livros e Idiomas Ltda."),
+    ("iFood.com Agência de Restaurantes", "iFood.com Agência de Restaurantes"),            # marca com caixa propria: intacta
+    ("NAO LOCALIZADO", "NAO LOCALIZADO"),
+])
+@pytest.mark.parametrize("campo", ["cliente", "contrario", "outros_envolvidos"])
+def test_nomes_em_maiusculas_viram_nome_proprio(campo, entrada, esperado):
+    assert cf._normalizar({campo: entrada}, "")[campo] == esperado
+
+
+@pytest.mark.parametrize("comarca,texto,esperado", [
+    ("Betim", "VARA EMPRESARIAL DE REGISTROS PUBLICOS DA COMARCA DE BETIM/MG", "Betim/MG"),
+    ("Betim", "Comarca de Betim - MG, 10 de dezembro", "Betim/MG"),
+    ("Contagem/MG", "VARA DO TRABALHO DE CONTAGEM/MG", "Contagem/MG"),                      # ja' tem UF
+    ("Betim", "texto sem estado nenhum", "Betim"),                                          # nao inventa UF
+    ("Belo Horizonte", "VARA DE BELO HORIZONTE/MG e tambem de BETIM/MG", "Belo Horizonte/MG"),
+    ("NAO LOCALIZADO", "VARA DE BETIM/MG", "NAO LOCALIZADO"),
+])
+def test_comarca_ganha_a_uf_so_quando_o_texto_a_traz(comarca, texto, esperado):
+    assert cf._normalizar({"cidade_comarca": comarca}, texto)["cidade_comarca"] == esperado
+
+
+@pytest.mark.parametrize("entrada,esperado", [("NAO LOCALIZADO", "Nao"), ("", "Nao"), (None, "Nao"), ("Nao", "Nao"), ("Sim", "Sim")])
+def test_redirecionamento_que_a_peticao_nao_menciona_e_nao(entrada, esperado):
+    assert cf._normalizar({"redirecionamento": entrada}, "")["redirecionamento"] == esperado
+
+
+def test_so_redirecionamento_e_criado_quando_ausente_e_o_resto_nao_muda():
+    r = cf._normalizar({"cliente": "ANA SOUZA", "procedimento": "Procedimento Comum", "advogado": "NAO LOCALIZADO"}, "")
+    assert r == {"cliente": "Ana Souza", "procedimento": "Procedimento Comum", "advogado": "NAO LOCALIZADO", "redirecionamento": "Nao"}
+
+
+def test_a_pagina_devolve_os_campos_normalizados(c):
+    _modelo(c, cliente="EMPRESA FICTICIA LTDA", valor_causa="54669.06", cidade_comarca="Contagem",
+            redirecionamento="NAO LOCALIZADO")
+    r = _extrair(c, corpo=_docx(TEXTO + ["VARA DO TRABALHO DE CONTAGEM/MG"])).json()["campos"]
+    assert (r["cliente"], r["valor_causa"], r["cidade_comarca"], r["redirecionamento"]) == \
+           ("Empresa Ficticia Ltda", "R$ 54.669,06", "Contagem/MG", "Nao")

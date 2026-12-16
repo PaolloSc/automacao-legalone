@@ -145,6 +145,45 @@ def _dicas(campos: dict) -> dict:
     return {}
 
 
+_MINUSCULAS = {"de", "da", "do", "dos", "das", "e", "em", "a", "o"}
+_SIGLAS = {"ltda": "Ltda", "spe": "SPE", "eireli": "Eireli", "me": "ME", "epp": "EPP", "mei": "MEI", "cia": "Cia"}
+
+
+def _nome_proprio(txt):
+    """'MUNICÍPIO DE BETIM' -> 'Município de Betim'. So' mexe em texto TODO em maiusculas; marca com caixa propria fica."""
+    if not isinstance(txt, str) or txt in VAZIOS:
+        return txt
+    letras = [ch for ch in txt if ch.isalpha()]
+    if len(letras) < 4 or sum(ch.isupper() for ch in letras) / len(letras) < 0.8:
+        return txt
+    def palavra(m):
+        w = m.group(0).lower()
+        if w in _SIGLAS:
+            return _SIGLAS[w]
+        return w if w in _MINUSCULAS and m.start() > 0 else w.capitalize()
+    return re.sub(r"S/A", "S/A", re.sub(r"\b\w+\b", palavra, txt.lower().replace("s/a", "\x00"))).replace("\x00", "S/A")
+
+
+def _normalizar(campos: dict, texto: str) -> dict:
+    """A IA oscila no FORMATO, nao no conteudo (medido 16/12): o codigo padroniza."""
+    c = dict(campos)
+    for k in ("cliente", "contrario", "outros_envolvidos"):
+        if k in c:
+            c[k] = _nome_proprio(c[k])
+    if c.get("valor_causa") not in VAZIOS:
+        v = _valor_reais(c["valor_causa"])
+        if v is not None:
+            c["valor_causa"] = "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    cidade = c.get("cidade_comarca")
+    if cidade not in VAZIOS and "/" not in str(cidade):   # a UF so' entra se o proprio texto a traz
+        m = re.search(r"(?i:" + re.escape(str(cidade).strip()) + r")\s*[/\-\u2013]\s*([A-Z]{2})\b", texto or "")
+        if m:
+            c["cidade_comarca"] = f"{str(cidade).strip()}/{m.group(1)}"
+    if c.get("redirecionamento") in VAZIOS:   # Sim/Nao que a peticao nao menciona: "Nao" (regra do prompt)
+        c["redirecionamento"] = "Nao"
+    return c
+
+
 def _responsabilidade(da_ia: str, texto: str = "") -> str:
     """Uma das 3 opcoes reais do campo 3764 do LegalOne (Direta, Subsidiaria, Solidaria), ou "".
     O que a IA disse vale se apontar exatamente uma; senao, o texto da peticao -- mas so' por solidaria/subsidiaria:
@@ -240,6 +279,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     campos.update({k: "" for k in SEM_IA}, contingencia=CONTINGENCIA[polo])
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
     campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
+    campos = _normalizar(campos, lido.get("texto", ""))   # antes do risco: a UF da comarca escolhe a tabela
     campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
     # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
     valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}
