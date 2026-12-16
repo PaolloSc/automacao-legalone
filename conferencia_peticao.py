@@ -35,7 +35,10 @@ MAX_ARQUIVO = 60 * 1024 * 1024  # a inicial de 43 MB do PJe cabe (decisao Q12)
 TIPO = "CADASTRO INICIAL"        # v1: so' o cadastro inicial trabalhista (decisao Q6)
 POLOS = ("Reclamante", "Reclamado")
 REPETIR_SE_FALHAR = ("descricao_pedidos", "pedidos", "objetos")
-SEM_IA = ("probabilidade", "grau_probabilidade")  # exigem pesquisa de jurisprudencia: o advogado decide (Q3)
+# Sem pesquisa de jurisprudencia o modelo so' chuta: vale o padrao trabalhista do escritorio (docs/COPILOT_AGENTE.md),
+# "Possivel"; Perda se o cliente e' reclamado, Exito se e' reclamante. O advogado ajusta (a dica avisa).
+PREVISAO = {"Reclamado": "Perda", "Reclamante": "Êxito"}
+GRAU_PADRAO = "Possível"
 CONTINGENCIA = {"Reclamado": "Passiva", "Reclamante": "Ativa"}  # polo do CLIENTE
 VAZIOS = ("", "NAO LOCALIZADO", None)
 # Campos Comuns do CADASTRO INICIAL (prompts/extracao_peticao.md): o resto que o modelo devolve (custas,
@@ -143,11 +146,13 @@ def _valor_reais(txt) -> float | None:
 
 def _dicas(campos: dict) -> dict:
     """Avisos ao advogado; nunca alteram um valor."""
+    dicas = {k: "padrao do escritorio (sem pesquisa de jurisprudencia): confira" for k in ("probabilidade", "grau_probabilidade")
+             if campos.get(k)}
     valor = _valor_reais(campos.get("valor_causa"))
     if valor is not None and valor <= 40 * SALARIO_MINIMO and "ordin" in _sem_acento(str(campos.get("procedimento"))):
-        return {"procedimento": f"valor ate 40 salarios minimos (R$ {40 * SALARIO_MINIMO:,.0f}): confira se o rito e' sumarissimo"
-                                .replace(",", ".")}
-    return {}
+        dicas["procedimento"] = (f"valor ate 40 salarios minimos (R$ {40 * SALARIO_MINIMO:,.0f}): confira se o rito e' sumarissimo"
+                                 .replace(",", "."))
+    return dicas
 
 
 _MINUSCULAS = {"de", "da", "do", "dos", "das", "e", "em", "a", "o"}
@@ -329,7 +334,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     informados["advogado"] = advogado
     campos.update({k: v for k, v in informados.items() if v is not None}, cnj=cnj_ok or "", posicao=polo)
     campos.pop("escritorio_representa")
-    campos.update({k: "" for k in SEM_IA}, contingencia=CONTINGENCIA[polo])
+    campos.update(probabilidade=PREVISAO[polo], grau_probabilidade=GRAU_PADRAO, contingencia=CONTINGENCIA[polo])
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
     campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
     campos = _normalizar(campos, lido.get("texto", ""))   # antes do risco: a UF da comarca escolhe a tabela
