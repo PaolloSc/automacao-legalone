@@ -29,6 +29,7 @@ import conferencia_login as lg
 import equipe
 import evidencia_campos as evc
 import jurisprudencia as jp
+import jurisprudencia_stj as jstj
 import pedidos_catalogo as pcat
 import peticao_arquivo as pa
 
@@ -156,18 +157,20 @@ def _valor_reais(txt) -> float | None:
 
 
 def _juris_resposta(juris: dict | None) -> dict | None:
-    return {"fontes": juris["fontes"], "base": f"Livro de Jurisprudência do TST, edição de {jp.ATUALIZADO_EM}"} if juris else None
+    return {"fontes": juris["fontes"], "base": juris["base"]} if juris else None
 
 
 def _dicas(campos: dict, juris: dict | None = None, natureza: str = "Trabalhista") -> dict:
     """Avisos ao advogado; nunca alteram um valor."""
     motivo = ("sem precedente do TST aplicavel na base" if natureza == "Trabalhista"
-              else f"sem base de jurisprudencia para a natureza {natureza}")
+              else "sem precedente do STJ aplicavel na consulta")
     dicas = {k: f"padrao do escritorio ({motivo}): confira" for k in ("probabilidade", "grau_probabilidade")
              if campos.get(k)}
     if juris:
         citados = ", ".join(sorted({f["id"] for f in juris["fontes"]}))
-        dicas["grau_probabilidade"] = (f"pelo TST ({citados}); base de {jp.ATUALIZADO_EM}, confira se o precedente continua vigente")
+        dicas["grau_probabilidade"] = (f"pelo TST ({citados}); base de {jp.ATUALIZADO_EM}, confira se o precedente continua vigente"
+                                       if juris["orgao"] == "TST" else
+                                       f"pelo STJ ({citados}); base oficial do STJ, confira se o precedente continua vigente e se os fatos sao analogos")
         if juris.get("probabilidade"):
             dicas["probabilidade"] = dicas["grau_probabilidade"]
     valor = _valor_reais(campos.get("valor_causa"))
@@ -368,8 +371,9 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain, nat)
     if nomes:
         campos["pedidos"] = pcat.como_texto(nomes)
-    juris = (await run_in_threadpool(jp.analisar, nomes, polo, brain, lido.get("texto", ""))
-             if nomes and nat == "Trabalhista" else None)   # a base do TST e' trabalhista; civel/empresarial: padrao (STJ fica para depois)   # so' precedente que o codigo conferiu
+    # trabalhista: Livro do TST; civel/empresarial: STJ (Kangal). Sem candidato verificado, vale o padrao do escritorio
+    juris = (await run_in_threadpool(jp.analisar, nomes, polo, brain, lido.get("texto", ""), None if nat == "Trabalhista" else jstj.FONTE)
+             if nomes else None)   # so' precedente que o codigo conferiu
     if juris:
         campos["grau_probabilidade"] = juris["grau_probabilidade"]
         campos["probabilidade"] = juris.get("probabilidade") or campos["probabilidade"]
