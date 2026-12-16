@@ -102,10 +102,18 @@ def test_a_ia_recebe_o_polo_como_regra_e_o_texto_da_peticao(c):
     assert "o escritorio representa o Reclamante" in prompt and "preenchimento ficticio" in prompt
 
 
-def test_probabilidade_fica_vazia_e_pendente_porque_exige_pesquisa_de_jurisprudencia(c):
+@pytest.mark.parametrize("polo,prob", [("Reclamado", "Perda"), ("Reclamante", "Êxito")])
+def test_probabilidade_e_grau_vem_preenchidos_pelo_padrao_do_escritorio_e_com_dica(c, polo, prob):
+    # padrao trabalhista do escritorio (docs/COPILOT_AGENTE.md): Possivel; Perda se o cliente e' reclamado, Exito se reclamante.
+    # O chute do modelo (Exito/Provavel no stub) e' descartado: nao houve pesquisa de jurisprudencia.
+    r = _extrair(c, polo=polo).json()
+    assert r["campos"]["probabilidade"] == prob and r["campos"]["grau_probabilidade"] == "Possível"
+    assert not {"probabilidade", "grau_probabilidade"} & set(r["pendentes"])
+    assert "jurisprudencia" in r["dicas"]["grau_probabilidade"] and "probabilidade" in r["dicas"]
+
+
+def test_procedimento_nao_localizado_continua_pendente(c):
     r = _extrair(c).json()
-    for k in ("probabilidade", "grau_probabilidade"):
-        assert r["campos"][k] == "" and k in r["pendentes"]   # o chute do modelo e' descartado
     assert "procedimento" in r["pendentes"] and "valor_causa" not in r["pendentes"]  # NAO LOCALIZADO tambem
 
 
