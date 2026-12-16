@@ -90,6 +90,10 @@ class Client:
         b = self.buscas.pop(0)
         return b if isinstance(b, dict) else {"value": b}
 
+    def delete_json(self, path):
+        self.deletes = getattr(self, "deletes", []) + [path]
+        return getattr(self, "delete_status", 204)
+
     def patch_json(self, path, payload):
         self.patches.append((path, payload))
         status = self.patch_status(payload) if callable(self.patch_status) else self.patch_status
@@ -450,3 +454,55 @@ def test_cliente_e_contrario_novos_sao_criados_nesta_ordem_e_o_processo_sai(monk
     client = Client([[], [{"id": 9, "folder": "P"}]])
     r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, Resolver()))
     assert r["sucesso"] and [x[0] for x in client.posts] == ["Companies", "Individuals"]
+
+
+# --- Atomico: contato criado nesta execucao some se o processo nao sai ---
+
+def _sem_cliente_nem_contrario(monkeypatch):
+    p = copy.deepcopy(PAYLOAD); p["participants"] = [x for x in p["participants"] if x["type"] == "PersonInCharge"]
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: copy.deepcopy(p))
+
+
+def test_form_que_mudou_apaga_os_contatos_criados_e_limpa_o_cache(monkeypatch):
+    _sem_cliente_nem_contrario(monkeypatch)
+    client, resolver = Client([[]]), Resolver()
+    page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, resolver))
+    assert not r["sucesso"] and r["estado"] == "FALHOU_ANTES"
+    assert client.deletes == ["Individuals/777", "Companies/777"]   # desfaz na ordem inversa
+    assert not any(v == 777 for v in resolver._lookup_cache.values())
+
+
+def test_falha_ao_criar_o_contrario_apaga_o_cliente_ja_criado(monkeypatch):
+    _sem_cliente_nem_contrario(monkeypatch)
+    client = Client([[]])
+    respostas = [(201, {"id": 777}), (403, {"error": "scopes"})]
+    client.post_json = lambda path, payload: (client.__dict__.setdefault("posts", []).append((path, payload)) or respostas.pop(0))
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, Resolver()))
+    assert r["estado"] == "FALHOU_ANTES" and client.deletes == ["Companies/777"] and page.context.request.posts == []
+
+
+def test_processo_criado_nao_apaga_contato(sem_cliente):
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), DADOS_NOVO, CadApi(client, Resolver()))
+    assert r["sucesso"] and not getattr(client, "deletes", [])
+
+
+def test_estado_incerto_nao_apaga_contato(sem_cliente):
+    client = Client([[], []])   # form enviado, processo nao apareceu: pode existir
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), DADOS_NOVO, CadApi(client, Resolver()), _atrasos_pos_post=(0.0,))
+    assert r["estado"] == "INCERTO" and not getattr(client, "deletes", [])
+
+
+def test_contato_que_ja_existia_nunca_e_apagado(monkeypatch):
+    client = Client([[]]); page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(client, Resolver()))
+    assert not r["sucesso"] and not getattr(client, "deletes", [])
+
+
+def test_se_nao_conseguir_apagar_avisa_qual_contato_ficou(sem_cliente):
+    client = Client([[]]); client.delete_status = 500
+    page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
+    assert not r["sucesso"] and "Companies/777" in r["erro"]

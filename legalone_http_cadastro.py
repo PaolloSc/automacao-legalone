@@ -279,7 +279,7 @@ def procurar_contato(client, nome: str, doc: str = "") -> int | None:
     return None
 
 
-def _garantir_contato(client, resolver, nome: str, doc: str, rotulo: str):
+def _garantir_contato(client, resolver, nome: str, doc: str, rotulo: str, criados: list | None = None):
     """Acha o contato na API oficial ou, se nao existir, cria. -> id. RuntimeError se a API nao criar
     (cai no robo); CadastroBloqueado se houver contato parecido (a equipe decide)."""
     from legalone_field_resolver import _mascarar_documento, _normalize
@@ -299,6 +299,8 @@ def _garantir_contato(client, resolver, nome: str, doc: str, rotulo: str):
         if not (200 <= status < 300 and contato):
             raise RuntimeError(f"API nao criou o {rotulo.lower()} {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
         logger.info("[HTTP] %s %r criado pela API (%s id=%s)", rotulo, nome, recurso, contato)
+        if criados is not None:
+            criados.append({"rota": f"{recurso}/{contato}", "id": contato, "nome": nome, "doc": doc})
     # O resolver e reaproveitado entre processos e guardou "nao encontrado":
     # sem isto, o proximo processo com o mesmo contato procuraria/criaria de novo.
     cache = getattr(resolver, "_lookup_cache", None)
@@ -313,14 +315,14 @@ def _sem_papel(nome) -> str:
     return re.sub(r"\s*\([^)]*\)\s*$", "", str(nome or "")).strip()   # "Fulano (Autor)" -> "Fulano"
 
 
-def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
+def garantir_contrario_pela_api(client, resolver, dados: dict, criados: list | None = None) -> dict:
     """Contrario: acha ou cria. Devolve o participante pronto para o payload."""
     from legalone_api_payload import _doc_contrario, _posicao_contrario
 
     nome = _sem_papel(dados.get("contrario"))
     if not nome:
         raise ValueError("Contrario principal ausente no Copilot")
-    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_contrario(dados)), "Contrario")
+    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_contrario(dados)), "Contrario", criados)
     participante = {"contactId": contato, "isMainParticipant": True, "type": "OtherParty"}
     posicao = resolver.resolve_posicao(_posicao_contrario(dados))
     if posicao:
@@ -328,13 +330,13 @@ def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
     return participante
 
 
-def garantir_cliente_pela_api(client, resolver, dados: dict) -> dict:
+def garantir_cliente_pela_api(client, resolver, dados: dict, criados: list | None = None) -> dict:
     """Cliente que nao esta nos contatos: acha ou cria pela API (o navegador demora e quebra).
     So' e' chamado depois de o contrato permitir um cliente novo (nao deixa contato orfao)."""
     from legalone_api_payload import _doc_cliente, _normalizar_posicao, _posicao_cliente
 
     nome = _sem_papel(dados.get("cliente"))
-    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_cliente(dados)), "Cliente")
+    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_cliente(dados)), "Cliente", criados)
     participante = {"contactId": contato, "isMainParticipant": True, "type": "Customer"}
     posicao = resolver.resolve_posicao(_normalizar_posicao(_posicao_cliente(dados)))
     if posicao:
@@ -359,9 +361,40 @@ def buscar_processo(client, cnj: str) -> dict:
     return vals[0] if vals else {}
 
 
+def _desfazer_contatos(client, resolver, criados: list) -> list[str]:
+    """Apaga os contatos criados nesta execucao (o processo nao saiu). -> rotas que NAO foram apagadas."""
+    restaram = []
+    cache = getattr(resolver, "_lookup_cache", None)
+    for c in reversed(criados):
+        status = client.delete_json(c["rota"])
+        if status in (200, 202, 204, 404):
+            logger.info("[HTTP] Contato %s desfeito (o processo nao saiu)", c["rota"])
+            if isinstance(cache, dict):
+                for k in [k for k, v in cache.items() if v == c["id"]]:
+                    del cache[k]
+        else:
+            logger.error("[HTTP] Nao consegui apagar o contato %s (HTTP %s)", c["rota"], status)
+            restaram.append(c["rota"])
+    return restaram
+
+
 def cadastrar_processo_http(page, dados: dict, cad_api,
                             _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
                             _sleep=None) -> dict:
+    """Atomico: se o processo nao sai (FALHOU_ANTES/BLOQUEADO), os contatos criados aqui sao apagados.
+    INCERTO nao apaga (o processo pode existir e usar os contatos). Ver _cadastrar_processo_http."""
+    criados: list = []
+    res = _cadastrar_processo_http(page, dados, cad_api, criados, _atrasos_pos_post, _sleep)
+    if criados and not res.get("sucesso") and res.get("estado") in ("FALHOU_ANTES", "BLOQUEADO"):
+        restaram = _desfazer_contatos(cad_api.client, cad_api.resolver, criados)
+        if restaram:
+            res["erro"] = f"{res.get('erro')} | contato(s) criado(s) e NAO apagado(s), apagar a mao: {', '.join(restaram)}"
+    return res
+
+
+def _cadastrar_processo_http(page, dados: dict, cad_api, criados: list,
+                             _atrasos_pos_post: tuple[float, ...] = (0.0, 2.0, 3.0),
+                             _sleep=None) -> dict:
     """Cria o processo pelo form. cad_api = LegalOneApiCadastro (client + resolver).
     Retorno: {sucesso, estado, id, erro}, mais pasta/aviso/bloqueado/payload.
     estado: OK | FALHOU_ANTES | INCERTO | BLOQUEADO."""
@@ -390,7 +423,7 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
             # Cliente novo: so' um contrato "Pro bono" (coringa) pode ser dele; qualquer outro e' de outro
             # cliente e bloqueia ANTES de criar o contato (nao deixa orfao).
             escolher_contrato(rows, contrato, None)
-            novo = garantir_cliente_pela_api(client, cad_api.resolver, dados)
+            novo = garantir_cliente_pela_api(client, cad_api.resolver, dados, criados)
             payload.setdefault("participants", []).append(novo)
             cli = novo["contactId"]
         contrato_row = escolher_contrato(rows, contrato, cli)
@@ -399,7 +432,7 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
         # nao deixa contato orfao no Legal One.
         if dados.get("contrario") and not _participante(payload, "OtherParty"):
             payload.setdefault("participants", []).append(
-                garantir_contrario_pela_api(client, cad_api.resolver, dados))
+                garantir_contrario_pela_api(client, cad_api.resolver, dados, criados))
 
         campos, area = montar_campos(dados, payload, contrato_row)
         page.goto(CREATE_URL, wait_until="domcontentloaded", timeout=90000)
