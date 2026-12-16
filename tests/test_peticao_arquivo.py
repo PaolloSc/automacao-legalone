@@ -171,7 +171,7 @@ def test_pdf_sem_texto_usa_docling_quando_configurado(monkeypatch):
     monkeypatch.setenv("DOCLING_PYTHON", "python-do-docling")
     monkeypatch.setattr(subprocess, "run", fake_run)
     texto = pa.texto_do_arquivo(_pdf_sem_texto(), "a.pdf")
-    assert "texto lido por ocr" in texto and visto["cmd"][0] == "python-do-docling"
+    assert "texto lido por ocr" in texto and visto["cmd"][0] == "python-do-docling" and visto["cmd"][-1] == "1"
     assert visto["kw"]["timeout"] <= 300 and visto["kw"]["env"]["PYTHONUTF8"] == "1"
 
 
@@ -191,11 +191,67 @@ def test_docling_que_falha_cai_na_mensagem_de_pdf_sem_texto(monkeypatch, falha):
         pa.texto_do_arquivo(_pdf_sem_texto(), "a.pdf")
 
 
-def test_pdf_com_texto_nao_chama_o_docling(monkeypatch):
+def _pdf_com_texto_pypdf(monkeypatch, texto="texto do pypdf " * 40):
+    from unittest import mock
+    p = mock.patch("pypdf.PdfReader"); R = p.start()
+    R.return_value.pages = [mock.Mock(extract_text=lambda: texto)]
+    return p
+
+
+def test_pdf_com_texto_usa_docling_sem_ocr_quando_configurado(monkeypatch):
+    import subprocess
+    visto = {}
+
+    def fake_run(cmd, **kw):
+        visto["cmd"], visto["kw"] = cmd, kw
+        class R: returncode = 0; stdout = "## Peticao\n\n" + "texto limpo do docling " * 25
+        return R()
+
+    monkeypatch.setenv("DOCLING_PYTHON", "python-do-docling")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    p = _pdf_com_texto_pypdf(monkeypatch)
+    try:
+        texto = pa.texto_do_arquivo(b"%PDF", "a.pdf")
+    finally:
+        p.stop()
+    assert "texto limpo do docling" in texto and visto["cmd"][-1] == "0"   # 0 = sem OCR
+    assert visto["kw"]["timeout"] <= 60                                    # PDF com texto: pouco tempo, senao volta ao pypdf
+
+
+@pytest.mark.parametrize("falha", ["timeout", "erro", "vazio", "muito_curto"])
+def test_docling_que_falha_ou_encurta_demais_volta_ao_texto_do_pypdf(monkeypatch, falha):
+    import subprocess
+
+    def fake_run(cmd, **kw):
+        if falha == "timeout":
+            raise subprocess.TimeoutExpired(cmd, 1)
+        class R:
+            returncode = 1 if falha == "erro" else 0
+            stdout = {"erro": "x", "vazio": "", "muito_curto": "so isto " * 5}.get(falha, "")
+        return R()
+
+    monkeypatch.setenv("DOCLING_PYTHON", "python-do-docling")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    p = _pdf_com_texto_pypdf(monkeypatch)
+    try:
+        assert "texto do pypdf" in pa.texto_do_arquivo(b"%PDF", "a.pdf")
+    finally:
+        p.stop()
+
+
+def test_pdf_com_texto_sem_docling_configurado_nao_chama_nada(monkeypatch):
+    import subprocess
+    monkeypatch.delenv("DOCLING_PYTHON", raising=False)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nao deveria chamar")))
+    p = _pdf_com_texto_pypdf(monkeypatch)
+    try:
+        assert "texto do pypdf" in pa.texto_do_arquivo(b"%PDF", "a.pdf")
+    finally:
+        p.stop()
+
+
+def test_docx_nunca_passa_pelo_docling(monkeypatch):
     import subprocess
     monkeypatch.setenv("DOCLING_PYTHON", "python-do-docling")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nao deveria chamar")))
-    from unittest import mock
-    with mock.patch("pypdf.PdfReader") as R:
-        R.return_value.pages = [mock.Mock(extract_text=lambda: "texto real " * 40)]
-        assert "texto real" in pa.texto_do_arquivo(b"%PDF", "a.pdf")
+    assert "preenchimento" in pa.texto_do_arquivo(_docx(["preenchimento ficticio " * 5] * 60), "a.docx")

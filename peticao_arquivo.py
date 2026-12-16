@@ -38,22 +38,26 @@ def baixar_do_sharepoint(arquivo: dict, token: str) -> bytes:
     return r.content
 
 
-# OCR local (o texto nao sai da maquina). O Docling e' pesado (torch): fica num python ISOLADO, nunca no venv principal;
-# DOCLING_PYTHON aponta para ele. Sem a variavel, PDF sem texto continua recusado.
-_DOCLING = ("import sys; from docling.document_converter import DocumentConverter as D; "
-            "print(D().convert(sys.argv[1]).document.export_to_markdown())")
+# Docling roda LOCAL (o texto nao sai da maquina) e e' pesado (torch): fica num python ISOLADO, nunca no venv principal;
+# DOCLING_PYTHON aponta para ele. Sem a variavel, tudo segue so' com pypdf. Argumento 2 do script: 1 = com OCR, 0 = sem.
+_DOCLING = ("import sys; from docling.document_converter import DocumentConverter, PdfFormatOption; "
+            "from docling.datamodel.base_models import InputFormat; "
+            "from docling.datamodel.pipeline_options import PdfPipelineOptions; "
+            "o = PdfPipelineOptions(); o.do_ocr = sys.argv[2] == '1'; "
+            "c = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=o)}); "
+            "print(c.convert(sys.argv[1]).document.export_to_markdown())")
 
 
-def _ocr_docling(conteudo: bytes) -> str:
+def _docling(conteudo: bytes, ocr: bool, timeout: int) -> str:
     py = os.getenv("DOCLING_PYTHON")
     if not py:
         return ""
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "peca.pdf"
         f.write_bytes(conteudo)
-        try:  # ~100 s na 1a vez (carrega modelos); acima de 280 s desiste
-            r = subprocess.run([py, "-c", _DOCLING, str(f)], capture_output=True, text=True, encoding="utf-8",
-                               timeout=280, env={**os.environ, "PYTHONUTF8": "1"})
+        try:
+            r = subprocess.run([py, "-c", _DOCLING, str(f), "1" if ocr else "0"], capture_output=True, text=True,
+                               encoding="utf-8", timeout=timeout, env={**os.environ, "PYTHONUTF8": "1"})
         except (subprocess.TimeoutExpired, OSError):
             logger.warning("[ARQUIVO] docling falhou (timeout/execucao)")
             return ""
@@ -72,8 +76,12 @@ def texto_do_arquivo(conteudo: bytes, nome: str) -> str:
     elif ext == "pdf":
         from pypdf import PdfReader
         texto = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(conteudo)).pages)
-        if len(texto.strip()) < MIN_CHARS:  # escaneado: tenta OCR local (se configurado)
-            texto = _ocr_docling(conteudo) or texto
+        if len(texto.strip()) < MIN_CHARS:  # escaneado: OCR local (~100 s na 1a vez, entao 280 s de limite)
+            texto = _docling(conteudo, ocr=True, timeout=280) or texto
+        else:  # com texto: o Docling tira cabecalho/rodape repetido (timbre, carimbo) e separa palavras coladas, ~2 s/pagina
+            limpo = _docling(conteudo, ocr=False, timeout=60)
+            if len(limpo.strip()) >= max(MIN_CHARS, len(texto.strip()) // 2):  # bem menor que o pypdf = algo se perdeu
+                texto = limpo
     else:
         raise ErroArquivo(f"formato .{ext} nao suportado (mande PDF ou DOCX)")
     if len(texto.strip()) < MIN_CHARS:
