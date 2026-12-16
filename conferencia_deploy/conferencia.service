@@ -1,0 +1,14 @@
+[Unit]
+Description=Pagina de conferencia de peticao
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/conferencia/app
+EnvironmentFile=/opt/conferencia/api.env
+ExecStart=/opt/conferencia/.venv/bin/uvicorn conferencia_peticao:app --host 127.0.0.1 --port 8770
+Restart=always
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
