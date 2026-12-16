@@ -41,6 +41,7 @@ class Brain:
     evidencias = '{"itens": []}'   # passo de evidencia (evidencia_campos): por padrao nao sustenta nada
     evid_erro = None
     catalogo = '{"pedidos": []}'   # por padrao o modelo nao escolhe nenhum pedido do catalogo
+    natureza = '{"natureza": "Cível"}'   # so' e' consultado quando o CNJ nao diz que e' trabalhista
     juris = '{"pedidos": []}'      # por padrao nenhum precedente aplicavel: vale o padrao do escritorio
 
     def __init__(self):
@@ -50,6 +51,9 @@ class Brain:
         self.evid_prompts = []
 
     def ask(self, prompt, system=None, **kw):
+        if system and "CLASSIFIQUE A NATUREZA" in system:   # detecta Trabalhista/Civel/Empresarial
+            self.natureza_prompts = getattr(self, "natureza_prompts", []) + [prompt]
+            return self.natureza
         if "CANDIDATOS:" in prompt:   # passo de jurisprudencia (jurisprudencia.py)
             self.juris_prompts = getattr(self, "juris_prompts", []) + [prompt]
             return self.juris
@@ -214,7 +218,7 @@ def test_a_resposta_nao_devolve_o_arquivo(c):
 
 @pytest.mark.parametrize("q", [
     {"cnj": "123"}, {"cnj": CNJ[:-1] + ("0" if CNJ[-1] != "0" else "1")},   # digitado curto / digito verificador errado
-    {"polo": None}, {"polo": "Autor"}, {"advogado": "Marcelo"},             # advogado digitado fora da equipe
+    {"polo": None}, {"polo": "Terceiro"}, {"advogado": "Marcelo"},             # advogado digitado fora da equipe
 ])
 def test_entrada_invalida_e_recusada_antes_de_chamar_a_ia(c, q):
     assert _extrair(c, **q).status_code == 422
@@ -854,3 +858,67 @@ def test_confirmar_aceita_civel_e_manda_a_natureza_para_a_fila(c, monkeypatch):
 def test_a_tela_oferece_a_escolha_da_natureza(c):
     h = c.get("/").text
     assert "id=natureza" in h and "Cível" in h and "Empresarial" in h
+
+
+# --- natureza detectada pela peticao (o advogado nao precisa dizer)
+
+
+def _cnj_j(j, n="0099111"):
+    dd = 98 - (int(f"{n}2026{j}130024" + "00") % 97)
+    return f"{n}-{dd:02d}.2026.{j}.13.0024"
+
+
+def test_cnj_da_justica_do_trabalho_define_trabalhista_sem_perguntar_ao_modelo(c):
+    r = _extrair(c, polo="ativo", natureza="").json()["campos"]
+    assert r["natureza"] == "Trabalhista" and r["posicao"] == "Reclamante" and r["contingencia"] == "Ativa"
+    assert getattr(c.brain, "natureza_prompts", []) == []
+
+
+def test_sem_cnj_trabalhista_o_modelo_classifica_e_o_polo_vira_o_da_natureza(c):
+    c.brain.natureza = '{"natureza": "Cível"}'
+    j = _extrair(c, cnj=_cnj_j(8), polo="passivo", natureza="").json()
+    assert j["campos"]["natureza"] == "Cível" and j["campos"]["posicao"] == "Réu" and j["campos"]["contingencia"] == "Passiva"
+    assert "natureza" in j["extraidos"] and len(c.brain.natureza_prompts) == 1
+    c.brain.natureza = '{"natureza": "Empresarial"}'
+    assert _extrair(c, cnj=_cnj_j(8), polo="ativo", natureza="").json()["campos"]["natureza"] == "Empresarial"
+
+
+def test_a_leitura_ja_recebe_a_regra_de_polo_da_natureza_detectada(c):
+    c.brain.natureza = '{"natureza": "Cível"}'
+    _extrair(c, cnj=_cnj_j(8), polo="ativo", natureza="")
+    assert "representa o Autor" in c.brain.visto[0]
+
+
+def test_natureza_que_o_escritorio_nao_atende_pede_escolha_manual(c):
+    for resposta in ('{"natureza": "Tributária"}', "isto nao e json", '{"natureza": "Outra"}'):
+        c.brain.natureza = resposta
+        r = _extrair(c, cnj=_cnj_j(8), polo="ativo", natureza="")
+        assert r.status_code == 422 and "natureza" in r.text.lower()
+
+
+def test_natureza_escolhida_na_tela_vale_sobre_a_deteccao(c):
+    r = _extrair(c, cnj=_cnj_j(8), polo="Autor", natureza="Empresarial").json()["campos"]
+    assert r["natureza"] == "Empresarial" and getattr(c.brain, "natureza_prompts", []) == []
+
+
+def test_polo_invalido_continua_recusado(c):
+    assert _extrair(c, polo="Terceiro", natureza="").status_code == 422
+
+
+# --- natureza nao se corrige na conferencia: pedidos, risco e jurisprudencia dependem dela
+def test_confirmar_recusa_natureza_alterada_depois_da_leitura(c, monkeypatch):
+    enviados = []
+    class _R:
+        status_code = 202
+        def json(self): return {"id": 7, "status": "pendente"}
+    monkeypatch.setattr(cf, "_fila", lambda m, p, **k: enviados.append(k["json"]) or _R())
+    campos = {"tipo_cadastro": "CADASTRO INICIAL", "cnj": CNJ, "cliente": "Fulano", "contrario": "Beltrano", "posicao": "Autor",
+              "natureza": "Empresarial", "advogado": "Marcello Silva Nunes Leite"}
+    r = c.post("/confirmar", json={"campos": campos, "natureza_lida": "Cível"})
+    assert r.status_code == 422 and "natureza" in r.text.lower() and "envie" in r.text.lower() and enviados == []
+    assert c.post("/confirmar", json={"campos": campos, "natureza_lida": "Empresarial"}).status_code == 200
+
+
+def test_a_tela_trava_o_campo_natureza_e_manda_a_natureza_lida(c):
+    h = c.get("/").text
+    assert "natureza_lida" in h and "readOnly" in h
