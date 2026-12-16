@@ -37,11 +37,20 @@ class Brain:
 
     risco = '{"assuntos": [{"codigo": 13770, "valor": null}]}'  # Horas in Itinere = Alto no TRT3
 
+    evidencias = '{"itens": []}'   # passo de evidencia (evidencia_campos): por padrao nao sustenta nada
+    evid_erro = None
+
     def __init__(self):
         self.visto = None
         self.chamadas = []
+        self.evid_prompts = []
 
     def ask(self, prompt, system=None, **kw):
+        if "LITERALMENTE" in prompt:   # passo de evidencia: nao conta como leitura nem como risco
+            self.evid_prompts.append(prompt)
+            if self.evid_erro:
+                raise self.evid_erro
+            return self.evidencias
         self.chamadas.append(prompt)
         if "TABELA DE ASSUNTOS" in prompt:
             return self.risco
@@ -478,7 +487,7 @@ class BrainQueFalhaUmaVez(Brain):
         super().__init__(); self.fila_de_respostas = list(respostas)
 
     def ask(self, prompt, system=None, **kw):
-        if "TABELA DE ASSUNTOS" not in prompt and self.fila_de_respostas:
+        if "TABELA DE ASSUNTOS" not in prompt and "LITERALMENTE" not in prompt and self.fila_de_respostas:
             self.chamadas.append(prompt); return self.fila_de_respostas.pop(0)
         return super().ask(prompt, system, **kw)
 
@@ -530,3 +539,43 @@ def test_dica_de_rito_sumarissimo_quando_valor_ate_40_salarios_e_rito_ordinario(
 
 def test_pagina_mostra_as_dicas(c):
     assert "DICA" in c.get("/").text and "j.dicas" in c.get("/").text
+
+
+# ---- evidencia por campo (evidencia_campos): de onde veio cada dado; sem trecho no texto = conferir
+TEXTO_EV = ["RECLAMACAO TRABALHISTA de Fulano de Tal contra Empresa Ficticia Ltda, CNPJ 00.000.000/0001-00."] + ["preenchimento ficticio " * 6] * 20
+
+
+def _evid(c, **trechos):
+    import json
+    c.brain.evidencias = json.dumps({"itens": [{"campo": k, "trecho": v} for k, v in trechos.items()]})
+
+
+def test_evidencia_aparece_para_o_campo_sustentado_e_o_resto_vai_para_conferir(c):
+    _evid(c, cliente="Fulano de Tal contra Empresa Ficticia Ltda")   # trecho real do documento, sustenta "Empresa Ficticia Ltda"
+    r = _extrair(c, corpo=_docx(TEXTO_EV)).json()
+    assert "Empresa Ficticia" in r["evidencias"]["cliente"]
+    assert "cliente" not in r["sem_evidencia"] and "contrario" in r["sem_evidencia"]   # o modelo nao citou trecho do contrario
+
+
+def test_campos_digitados_pelo_advogado_nao_pedem_evidencia(c):
+    _extrair(c)   # cnj e advogado digitados
+    pedido = c.brain.evid_prompts[0]
+    assert "cliente" in pedido and '"cnj"' not in pedido and '"advogado"' not in pedido
+
+
+def test_cnj_e_advogado_extraidos_pedem_evidencia(c):
+    _modelo(c, cnj=CNJ_DA_PETICAO, advogado="Marco Tulio Fonseca Furtado")
+    _extrair(c, cnj=None, advogado=None, corpo=_docx(TEXTO_EV + [f"Processo {CNJ_DA_PETICAO}", "Marco Tulio Fonseca Furtado OAB/MG 36.959"]))
+    assert '"cnj"' in c.brain.evid_prompts[0] and '"advogado"' in c.brain.evid_prompts[0]
+
+
+def test_se_o_passo_de_evidencia_falha_nada_e_marcado_nem_a_leitura_cai(c):
+    c.brain.evid_erro = RuntimeError("fora do ar")
+    r = _extrair(c)
+    assert r.status_code == 200 and r.json()["evidencias"] == {} and r.json()["sem_evidencia"] == []
+    assert r.json()["campos"]["cliente"] == "Empresa Ficticia Ltda"
+
+
+def test_pagina_mostra_evidencia_e_aviso_de_sem_evidencia(c):
+    h = c.get("/").text
+    assert "j.evidencias" in h and "j.sem_evidencia" in h

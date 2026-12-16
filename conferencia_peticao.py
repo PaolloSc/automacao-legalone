@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse
 
 import conferencia_login as lg
 import equipe
+import evidencia_campos as evc
 import peticao_arquivo as pa
 
 MAX_ARQUIVO = 60 * 1024 * 1024  # a inicial de 43 MB do PJe cabe (decisao Q12)
@@ -200,6 +201,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
         raise HTTPException(400, "arquivo vazio")
     if len(corpo) > MAX_ARQUIVO:
         raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
+    digitados = ({"cnj"} if cnj.strip() else set()) | ({"advogado"} if advogado else set())   # ja' sao dele: sem evidencia
     informados = {"tipo_cadastro": TIPO, "advogado": advogado or None, "contrato_honorarios": contrato.strip(),
                   "escritorio_representa": polo}
 
@@ -239,10 +241,14 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
     campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
     campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
+    # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
+    valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}
+    achados = await run_in_threadpool(evc.coletar, lido.get("texto", ""), valores, brain)
+    evidencias, sem_evidencia = achados or {}, ([] if achados is None else sorted(set(valores) - set(achados)))
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
@@ -291,7 +297,7 @@ PAGINA = """<!doctype html><meta charset=utf-8><meta name=viewport content="widt
 <style>body{font:15px system-ui;max-width:820px;margin:24px auto;padding:0 12px;color:#1a3b34}
 label{display:block;margin:8px 0 2px;font-weight:600}input,select,textarea{width:100%;box-sizing:border-box;padding:6px;border:1px solid #bbb;border-radius:4px;font:inherit}
 button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;border-radius:4px;font:inherit;cursor:pointer}
-.pend{background:#fff6d6}.ext{background:#e3f0ff}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
+.pend{background:#fff6d6}.ext{background:#e3f0ff}.sem{background:#ffe9d6}.evid{display:block;color:#555;font-weight:400;font-size:.8em}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
 <h2>Cadastro de petição inicial trabalhista</h2>
 <form id=f>
 <label>Petição (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
@@ -311,7 +317,10 @@ $('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('co
  $('campos').innerHTML='';for(const[k,v]of Object.entries(j.campos)){const p=j.pendentes.includes(k),e=(j.extraidos||[]).includes(k),l=document.createElement('label');l.textContent=k+(e?' (extraído da petição)':'')+((j.dicas||{})[k]?' — DICA: '+j.dicas[k]:'');
   const i=document.createElement(k=='advogado'?'select':String(v).length>80?'textarea':'input');
   if(k=='advogado'){i.innerHTML='<option value="">— escolha —</option>'+EQUIPE.map(n=>'<option>'+n+'</option>').join('')}
-  i.value=v;i.dataset.k=k;if(p)i.className='pend';if(e)i.className='ext';l.append(i);$('campos').append(l)}
+  i.value=v;i.dataset.k=k;if(p)i.className='pend';if(e)i.className='ext';l.append(i);
+  if((j.evidencias||{})[k]){const d=document.createElement('small');d.className='evid';d.textContent='trecho da petição: «'+j.evidencias[k]+'»';l.append(d)}
+  if((j.sem_evidencia||[]).includes(k)){i.classList.add('sem');l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'sem trecho no texto que confirme: confira'}))}
+  $('campos').append(l)}
  $('conf').hidden=false};
 $('conf').onsubmit=async ev=>{ev.preventDefault();const campos={};document.querySelectorAll('[data-k]').forEach(i=>campos[i.dataset.k]=i.value);
  const r=await fetch('confirmar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campos})}),j=await r.json();
