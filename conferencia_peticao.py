@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse
 import conferencia_login as lg
 import equipe
 import evidencia_campos as evc
+import pedidos_catalogo as pcat
 import peticao_arquivo as pa
 
 MAX_ARQUIVO = 60 * 1024 * 1024  # a inicial de 43 MB do PJe cabe (decisao Q12)
@@ -331,6 +332,10 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
     campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
     campos = _normalizar(campos, lido.get("texto", ""))   # antes do risco: a UF da comarca escolhe a tabela
+    # o Legal One so' aceita pedido do catalogo: o modelo escolhe os nomes e o codigo confere (falhou/nada: fica o extraido)
+    nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain)
+    if nomes:
+        campos["pedidos"] = "; ".join(nomes)
     campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
     # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
     valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}

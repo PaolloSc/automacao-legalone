@@ -39,13 +39,18 @@ class Brain:
 
     evidencias = '{"itens": []}'   # passo de evidencia (evidencia_campos): por padrao nao sustenta nada
     evid_erro = None
+    catalogo = '{"pedidos": []}'   # por padrao o modelo nao escolhe nenhum pedido do catalogo
 
     def __init__(self):
+        self.catalogo_prompts = []
         self.visto = None
         self.chamadas = []
         self.evid_prompts = []
 
     def ask(self, prompt, system=None, **kw):
+        if "CATALOGO DE PEDIDOS" in prompt:   # passo do catalogo de pedidos: nao conta como leitura
+            self.catalogo_prompts.append(prompt)
+            return self.catalogo
         if "LITERALMENTE" in prompt:   # passo de evidencia: nao conta como leitura nem como risco
             self.evid_prompts.append(prompt)
             if self.evid_erro:
@@ -488,7 +493,7 @@ class BrainQueFalhaUmaVez(Brain):
         super().__init__(); self.fila_de_respostas = list(respostas)
 
     def ask(self, prompt, system=None, **kw):
-        if "TABELA DE ASSUNTOS" not in prompt and "LITERALMENTE" not in prompt and self.fila_de_respostas:
+        if "TABELA DE ASSUNTOS" not in prompt and "LITERALMENTE" not in prompt and "CATALOGO DE PEDIDOS" not in prompt and self.fila_de_respostas:
             self.chamadas.append(prompt); return self.fila_de_respostas.pop(0)
         return super().ask(prompt, system, **kw)
 
@@ -724,3 +729,25 @@ def test_se_todas_as_leituras_falham_o_erro_e_claro_e_nao_500(c, monkeypatch):
 
 def test_pagina_marca_campo_em_que_as_leituras_divergiram(c):
     assert "j.divergentes" in c.get("/").text
+
+
+# ---- pedidos: a peticao diz "a) horas extras ... (R$ 10.000,00)"; o Legal One so' aceita o nome do catalogo
+def test_pedidos_viram_nomes_do_catalogo_e_o_texto_original_fica_na_descricao(c):
+    import json
+    c.brain.catalogo = json.dumps({"pedidos": ["Horas extras e reflexos", "Danos Morais", "Inventado"]})
+    _modelo(c, pedidos="a) horas extras (R$ 10.000,00); b) danos morais (R$ 5.000,00)", descricao_pedidos="texto longo dos pedidos")
+    r = _extrair(c).json()["campos"]
+    assert r["pedidos"] == "Horas extras e reflexos; Danos Morais" and r["descricao_pedidos"] == "texto longo dos pedidos"
+    assert "CATALOGO DE PEDIDOS" in c.brain.catalogo_prompts[0]
+
+
+def test_se_o_modelo_nao_acha_pedido_no_catalogo_fica_o_que_foi_extraido(c):
+    _modelo(c, pedidos="a) algo raro")
+    assert _extrair(c).json()["campos"]["pedidos"] == "a) algo raro"
+
+
+def test_se_o_passo_do_catalogo_falha_fica_o_que_foi_extraido_e_a_leitura_segue(c):
+    c.brain.catalogo = "nao e json"
+    _modelo(c, pedidos="a) horas extras")
+    r = _extrair(c)
+    assert r.status_code == 200 and r.json()["campos"]["pedidos"] == "a) horas extras"
