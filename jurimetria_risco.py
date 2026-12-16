@@ -85,6 +85,53 @@ def risco_do_processo(alias: str, assuntos) -> tuple[str | None, str]:
     return linhas[0]["risco"], detalhe
 
 
+_GRAVIDADE = {"Alto": 3, "Medio": 2, "Baixo": 1}
+
+
+def _reais(v) -> float | None:
+    """1000, '1000', 'R$ 1.000,50' -> float; o que nao for numero vira None."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    try:
+        return float(re.sub(r"[^\d,]", "", str(v)).replace(",", "."))
+    except ValueError:
+        return None
+
+
+def risco_dos_pedidos(alias: str, escolhidos) -> tuple[str | None, str]:
+    """(risco, detalhe) do processo a partir dos assuntos que a IA casou com os pedidos.
+
+    `escolhidos` = [{"codigo": N, "valor": reais|None}]. Regra do agente do Copilot: o risco do
+    PROCESSO e' o do pedido de MAIOR valor; empate, o pior. So' escolhe com UM assunto, ou quando
+    TODOS tem valor: sem isso o "maior" e' chute (e o primeiro assunto da IA e' so' a ordem da
+    peticao). Nesse caso devolve (None, detalhe) com os candidatos, e o advogado decide. Codigo
+    fora da tabela e' ignorado: sem base e' sem base, nunca "Medio".
+    """
+    t = tabela(alias)
+    achados, vistos = [], set()
+    for e in (escolhidos or []):
+        try:
+            cod = int((e or {}).get("codigo"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if cod in t and cod not in vistos:
+            vistos.add(cod)
+            achados.append({"codigo": cod, "valor": _reais(e.get("valor")), **t[cod]})
+    if not achados:
+        return None, ""
+    com_valor = [a for a in achados if a["valor"] is not None]
+    detalhe = "; ".join(f'{a["codigo"]} {a["assunto"]}: {a["risco"]} ({a["taxa"]}%)' for a in achados)
+    if len(achados) == 1:
+        escolhido, criterio = achados[0], "unico assunto"
+    elif len(com_valor) == len(achados):
+        topo = max(a["valor"] for a in achados)
+        escolhido = max((a for a in achados if a["valor"] == topo), key=lambda a: _GRAVIDADE.get(a["risco"], 0))
+        criterio = "pedido de maior valor"
+    else:
+        return None, f"{detalhe} -> sem risco do processo: faltam valores por pedido; decida pelo pedido de maior valor"
+    return escolhido["risco"], f'{detalhe} -> risco do processo: {escolhido["risco"]}, pelo {criterio} ({escolhido["codigo"]})'
+
+
 def demo():
     """Self-check do parser, sem rede: usa a tabela do TRT3 no disco."""
     t = tabela("trt3")

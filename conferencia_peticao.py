@@ -1,0 +1,330 @@
+"""Conferencia da peticao trabalhista: o advogado manda o arquivo, a IA extrai, ele corrige e confirma.
+
+PASSO 1 (so' local, dados ficticios): sem login (passo 2) e sem ligar na fila (passo 3).
+/confirmar so' devolve o pedido pronto; quem o poe na fila e' o passo 3. Suba so' em 127.0.0.1:
+    uvicorn conferencia_peticao:app --host 127.0.0.1 --port 8770
+  POST /extrair?cnj=&polo=&advogado=&contrato=  corpo = arquivo (PDF/DOCX), X-Nome-Arquivo
+  POST /confirmar {"campos": {...}}             valida o que o advogado conferiu
+O arquivo nao e' guardado: vive so' durante a requisicao.
+"""
+from __future__ import annotations
+
+import html
+from contextlib import asynccontextmanager
+import json
+import os
+import re
+import unicodedata
+from pathlib import Path
+from urllib.parse import unquote
+
+import requests
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse
+
+import conferencia_login as lg
+import equipe
+import peticao_arquivo as pa
+
+MAX_ARQUIVO = 60 * 1024 * 1024  # a inicial de 43 MB do PJe cabe (decisao Q12)
+TIPO = "CADASTRO INICIAL"        # v1: so' o cadastro inicial trabalhista (decisao Q6)
+POLOS = ("Reclamante", "Reclamado")
+REPETIR_SE_FALHAR = ("descricao_pedidos", "pedidos", "objetos")
+SEM_IA = ("probabilidade", "grau_probabilidade")  # exigem pesquisa de jurisprudencia: o advogado decide (Q3)
+CONTINGENCIA = {"Reclamado": "Passiva", "Reclamante": "Ativa"}  # polo do CLIENTE
+VAZIOS = ("", "NAO LOCALIZADO", None)
+# Campos Comuns do CADASTRO INICIAL (prompts/extracao_peticao.md): o resto que o modelo devolve (custas,
+# data_sentenca, cobranca_*...) e' de outros tipos e so' polui a conferencia.
+CAMPOS = ("tipo_cadastro", "cnj", "cliente", "contrario", "instancia", "fase", "contingencia", "probabilidade",
+          "grau_probabilidade", "risco", "justificativa_risco", "contrato_honorarios", "incluir_relatorio",
+          "funcao_rcte", "outros_envolvidos", "advogado", "procedimento", "cidade_comarca", "valor_causa", "objetos",
+          "data_distribuicao", "pedidos", "vinculo_trabalhista", "descricao_pedidos", "responsabilidade",
+          "data_julgamento", "data_citacao", "redirecionamento", "posicao", "tipo_vinculo", "vinculo")
+RESULTADO = ("tipo_resultado", "resultado", "motivo_resultado", "data_resultado")  # so' se ja houver decisao/acordo
+
+
+def so_do_inicial(c: dict) -> dict:
+    return {k: v for k, v in c.items() if k in CAMPOS or (k in RESULTADO and v not in VAZIOS)}
+
+
+
+@asynccontextmanager
+async def _partida(_app):
+    load_dotenv(ENV)  # uvicorn nao le o .env; nao sobrescreve o que a VM ja' exporta
+    yield
+
+
+app = FastAPI(title="Conferencia de peticao", lifespan=_partida)
+app.include_router(lg.router)
+cerebro = None  # injetavel nos testes
+ENV = Path(__file__).with_name(".env")
+
+
+def _fila(metodo: str, caminho: str, **kw):
+    """Unico ponto de rede com a fila do Extrator (na VM, ao lado desta pagina)."""
+    url, chave = os.getenv("CONFERENCIA_FILA_URL", "").rstrip("/"), os.getenv("CONFERENCIA_FILA_KEY", "")
+    if not (url and chave):
+        raise HTTPException(503, "a fila nao esta configurada: nada foi enviado")
+    try:
+        return requests.request(metodo, url + caminho, headers={"X-Api-Key": chave}, timeout=15, **kw)
+    except requests.RequestException:
+        raise HTTPException(502, "a fila esta indisponivel: nada foi enviado")
+
+
+def _brain():
+    if cerebro is not None:
+        return cerebro
+    load_dotenv(ENV)  # nao sobrescreve o que a VM ja' exporta; sem isto o modelo cai no login OAuth e trava
+    from claude_brain import get_brain
+    return get_brain()
+
+
+def cnj_formatado(txt: str) -> str | None:
+    """CNJ de 20 digitos com digito verificador correto (mod 97), no formato NNNNNNN-DD.AAAA.J.TR.OOOO."""
+    d = re.sub(r"\D", "", txt or "")
+    if len(d) != 20 or int(d[:7] + d[9:] + d[7:9]) % 97 != 1:
+        return None
+    return f"{d[:7]}-{d[7:9]}.{d[9:13]}.{d[13]}.{d[14:16]}.{d[16:]}"
+
+
+PROMPT_RISCO = (
+    "Voce casa os PEDIDOS de uma peticao trabalhista com os assuntos da TABELA DE ASSUNTOS (codigo|assunto). "
+    'Responda SOMENTE com JSON: {"assuntos": [{"codigo": N, "valor": reais ou null}]}, um item por pedido que '
+    "corresponda a um assunto da tabela, com o valor do pedido em reais SE a peticao o disser (senao null). "
+    "Use so codigos que existam na tabela; pedido sem assunto correspondente nao entra. "
+    "Pedido declaratorio ou que nao envolva pagamento (grupo economico, responsabilidade solidaria ou subsidiaria, "
+    "justica gratuita, honorarios, oficios, citacao) nao entra; reflexos e FGTS ja estao dentro do pedido principal, "
+    "nao sao itens a parte.")
+
+
+# UF -> TRT. SP fica de fora de proposito: tem TRT-2 e TRT-15, e so a cidade decidiria (nunca chutar).
+_TRT_DA_UF = {"RJ": 1, "MG": 3, "RS": 4, "BA": 5, "PE": 6, "CE": 7, "PA": 8, "AP": 8, "PR": 9, "DF": 10, "TO": 10,
+              "AM": 11, "RR": 11, "SC": 12, "PB": 13, "RO": 14, "AC": 14, "MA": 16, "ES": 17, "GO": 18, "AL": 19,
+              "SE": 20, "RN": 21, "PI": 22, "MT": 23, "MS": 24}
+
+
+def _alias_pela_comarca(comarca: str) -> str | None:
+    """'Contagem/MG' -> 'trt3'. Sem UF reconhecivel, ou SP (ambiguo), devolve None."""
+    m = re.search(r"[/\- ]\s*([A-Za-z]{2})\s*$", str(comarca or ""))
+    tr = _TRT_DA_UF.get(m.group(1).upper()) if m else None
+    return f"trt{tr}" if tr else None
+
+
+def _sem_acento(t: str) -> str:
+    return unicodedata.normalize("NFKD", (t or "").lower()).encode("ascii", "ignore").decode()
+
+
+# Salario minimo 2026 (Decreto 12.797/2025). Atualizar em janeiro: o teto do rito sumarissimo e' 40 SM (CLT art. 852-A).
+SALARIO_MINIMO = 1621.0
+
+
+def _valor_reais(txt) -> float | None:
+    """'R$ 54.669,06' e '54669.06' -> 54669.06 (o parser de jurimetria le o 2o como milhao)."""
+    s = re.sub(r"[^\d.,]", "", str(txt or ""))
+    if not s:
+        return None
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif not re.fullmatch(r"\d+\.\d{1,2}", s):
+        s = s.replace(".", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _dicas(campos: dict) -> dict:
+    """Avisos ao advogado; nunca alteram um valor."""
+    valor = _valor_reais(campos.get("valor_causa"))
+    if valor is not None and valor <= 40 * SALARIO_MINIMO and "ordin" in _sem_acento(str(campos.get("procedimento"))):
+        return {"procedimento": f"valor ate 40 salarios minimos (R$ {40 * SALARIO_MINIMO:,.0f}): confira se o rito e' sumarissimo"
+                                .replace(",", ".")}
+    return {}
+
+
+def _responsabilidade(da_ia: str, texto: str = "") -> str:
+    """Uma das 3 opcoes reais do campo 3764 do LegalOne (Direta, Subsidiaria, Solidaria), ou "".
+    O que a IA disse vale se apontar exatamente uma; senao, o texto da peticao -- mas so' por solidaria/subsidiaria:
+    "direta" no texto e' ruido ("diretamente", "acao direta"). Duas (ou nenhuma): o advogado decide."""
+    def norm(t): return unicodedata.normalize("NFKD", (t or "").lower()).encode("ascii", "ignore").decode()
+    def achadas(t, chaves): return [nome for chave, nome in chaves if re.search(chave, t)]
+    ia = achadas(norm(da_ia), ((r"\bdireta\b", "Direta"), ("subsidiari", "Subsidiária"), ("solidari", "Solidária")))
+    if len(ia) == 1:
+        return ia[0]
+    no_texto = achadas(norm(texto), (("subsidiari", "Subsidiária"), ("solidari", "Solidária")))
+    return no_texto[0] if len(no_texto) == 1 else ""
+
+
+def _risco_pela_tabela(campos: dict, cnj: str, brain, texto: str = "") -> tuple[str, str]:
+    """risco + justificativa, pela tabela de jurimetria do tribunal do CNJ (mesma fonte do Copilot).
+    Qualquer falha (sem tabela, sem JSON, codigo inventado) devolve vazio: o advogado preenche."""
+    import jurimetria_risco as jr
+    from jurimetria_datajud import alias_do_cnj
+    # inicial nova nao tem CNJ: a UF da comarca so' vale p/ peticao trabalhista (tabelas de TRT nao servem a outro ramo)
+    alias = alias_do_cnj(cnj) or (_alias_pela_comarca(campos.get("cidade_comarca")) if _sem_acento(texto).count("trabalh") else "") or ""
+    tab = jr.tabela(alias)
+    if not tab:
+        return "", ""
+    linhas = "\n".join(f"{cod}|{l['assunto']}" for cod, l in tab.items())
+    # a peticao inteira: os valores por pedido (que decidem o risco) nao estao no resumo
+    pedidos = texto[:60_000] or campos.get("pedidos") or campos.get("descricao_pedidos") or campos.get("objetos") or ""
+    prompt = f"PEDIDOS:\n{pedidos}\n\nTABELA DE ASSUNTOS:\n{linhas}"
+    try:
+        bruto = brain.ask(prompt, system=PROMPT_RISCO, **pa._modelo_sem_thinking(brain))
+        escolhidos = json.loads(bruto[bruto.find("{"):bruto.rfind("}") + 1]).get("assuntos")
+        risco, detalhe = jr.risco_dos_pedidos(alias, escolhidos if isinstance(escolhidos, list) else [])
+    except (ValueError, AttributeError, TypeError):
+        return "", ""
+    return ({"Medio": "Médio"}.get(risco, risco) or ""), detalhe
+
+
+@app.post("/extrair")
+async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str = "", contrato: str = "",
+                  x_nome_arquivo: str = Header(""), _usuario: dict = Depends(lg.exigir_usuario)):
+    erros = []
+    cnj_ok = cnj_formatado(cnj) if cnj.strip() else None   # vazio: a IA tenta extrair da peticao
+    if cnj.strip() and not cnj_ok:
+        erros.append("o CNJ digitado e' invalido (confira os 20 digitos) ou deixe em branco para extrair da peticao")
+    if polo not in POLOS:
+        erros.append("diga qual parte o escritorio representa: Reclamante ou Reclamado")
+    if advogado and advogado not in equipe.EQUIPE:  # lista fechada: Marcela, Marcello e Marcelo sao tres pessoas
+        erros.append("escolha o advogado responsavel na lista (ou deixe em branco para pegar da assinatura)")
+    if erros:
+        raise HTTPException(422, "; ".join(erros))
+    if int(request.headers.get("content-length") or 0) > MAX_ARQUIVO:
+        raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
+    corpo = await request.body()
+    if not corpo:
+        raise HTTPException(400, "arquivo vazio")
+    if len(corpo) > MAX_ARQUIVO:
+        raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
+    informados = {"tipo_cadastro": TIPO, "advogado": advogado or None, "contrato_honorarios": contrato.strip(),
+                  "escritorio_representa": polo}
+
+    brain = _brain()  # uma vez por requisicao
+
+    lido = {}
+
+    def _ler():
+        lido["texto"] = pa.texto_do_arquivo(corpo, unquote(x_nome_arquivo))
+        campos = pa.extrair_campos(lido["texto"], informados, brain)
+        # a IA as vezes desiste dos pedidos ("NAO LOCALIZADO") mesmo com eles no texto: uma releitura, so' desses campos
+        falhos = [k for k in REPETIR_SE_FALHAR if campos.get(k) == "NAO LOCALIZADO"]
+        if falhos:
+            segunda = pa.extrair_campos(lido["texto"], informados, brain)
+            campos.update({k: segunda[k] for k in falhos if segunda.get(k) not in VAZIOS})
+        return campos
+
+    try:
+        campos = await run_in_threadpool(_ler)
+    except pa.ErroArquivo as e:
+        raise HTTPException(422, str(e))
+    extraidos = []
+    if not cnj_ok:   # sem CNJ digitado: so' vale o que a peticao traz E fecha o digito verificador (nunca palpite)
+        cnj_ok = cnj_formatado(str(campos.get("cnj") or ""))
+        if cnj_ok:
+            extraidos.append("cnj")
+    if not advogado:
+        achado = equipe.resolver(str(campos.get("advogado") or ""))   # None se ambiguo ou de fora do escritorio
+        # a IA as vezes inventa um nome da equipe: so' vale quem aparece na propria peticao (>= 2 nomes)
+        advogado = achado[0] if achado and len(equipe._tokens(achado[0]) & equipe._tokens(lido.get("texto", ""))) >= 2 else ""
+        if advogado:
+            extraidos.append("advogado")
+    informados["advogado"] = advogado
+    campos.update({k: v for k, v in informados.items() if v is not None}, cnj=cnj_ok or "", posicao=polo)
+    campos.pop("escritorio_representa")
+    campos.update({k: "" for k in SEM_IA}, contingencia=CONTINGENCIA[polo])
+    # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
+    campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
+    campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
+    if justificativa:
+        campos["justificativa_risco"] = justificativa
+    campos = so_do_inicial(campos)
+    return {"campos": campos, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+
+
+@app.post("/confirmar")
+async def confirmar(corpo: dict, usuario: dict = Depends(lg.exigir_usuario)):
+    c = dict(corpo.get("campos") or {})
+    erros = []
+    if not cnj_formatado(c.get("cnj", "")):
+        erros.append("CNJ invalido")
+    for k in ("cliente", "contrario"):
+        if c.get(k) in VAZIOS or not str(c.get(k)).strip():
+            erros.append(f"{k} nao preenchido")
+    if c.get("posicao") not in POLOS:
+        erros.append("posicao deve ser Reclamante ou Reclamado")
+    if c.get("tipo_cadastro") != TIPO:
+        erros.append(f"esta pagina so' cadastra {TIPO} trabalhista")
+    if c.get("advogado") not in equipe.EQUIPE:
+        erros.append("advogado deve ser alguem da equipe")
+    if erros:
+        raise HTTPException(422, "; ".join(erros))
+    c["cnj"] = cnj_formatado(c["cnj"])
+    pedido = {**so_do_inicial(c), "conferido": True, "solicitante": usuario.get("email", "")}
+    r = await run_in_threadpool(_fila, "POST", "/v1/pedidos", json=pedido)
+    if r.status_code not in (200, 202):
+        raise HTTPException(502, f"a fila recusou o pedido ({r.status_code}): nada foi enviado")
+    j = r.json()
+    return {"pedido": pedido, "fila_id": j["id"], "status": j["status"], "duplicado": bool(j.get("duplicado")), "reaberto": bool(j.get("reaberto"))}
+
+
+ESTADOS = {"pendente": "na fila", "processando": "cadastrando", "feito": "cadastrado", "erro": "erro"}
+
+
+@app.get("/status/{pid}")
+async def status(pid: int, _usuario: dict = Depends(lg.exigir_usuario)):
+    r = await run_in_threadpool(_fila, "GET", f"/v1/pedidos/{pid}")
+    if r.status_code == 404:
+        raise HTTPException(404, "pedido nao existe")
+    if r.status_code != 200:
+        raise HTTPException(502, "nao consegui consultar a fila")
+    p = r.json()  # so' estes campos voltam: o pedido (nomes de clientes) nao
+    return {"id": p["id"], "estado": ESTADOS.get(p["status"], p["status"]), "processo_id": p.get("processo_id"),
+            "erro": p.get("erro"), "tentativas": p.get("tentativas")}
+
+
+PAGINA = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Cadastro de petição inicial</title>
+<style>body{font:15px system-ui;max-width:820px;margin:24px auto;padding:0 12px;color:#1a3b34}
+label{display:block;margin:8px 0 2px;font-weight:600}input,select,textarea{width:100%;box-sizing:border-box;padding:6px;border:1px solid #bbb;border-radius:4px;font:inherit}
+button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;border-radius:4px;font:inherit;cursor:pointer}
+.pend{background:#fff6d6}.ext{background:#e3f0ff}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
+<h2>Cadastro de petição inicial trabalhista</h2>
+<form id=f>
+<label>Petição (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
+<label>Número do processo (CNJ) — vazio = extrair da petição<input id=cnj placeholder="0000000-00.0000.5.00.0000"></label>
+<label>O escritório representa<select id=polo><option>Reclamado<option>Reclamante</select></label>
+<label>Advogado responsável<select id=advogado><option value="">— pegar da assinatura da petição —</option>%%ADV%%</select></label>
+<label>Contrato de honorários (vazio = provisório)<input id=contrato></label>
+<button>Ler a petição</button></form>
+<div id=msg></div><form id=conf hidden><h3>Confira e corrija</h3><div id=campos></div><button>Confirmar</button></form>
+<script>
+const EQUIPE=%%EQUIPE_JSON%%;
+const $=i=>document.getElementById(i),msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'erro':''};
+$('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('conf').hidden=true;
+ const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
+ const r=await fetch('extrair?'+q,{method:'POST',body:a,headers:{'X-Nome-Arquivo':encodeURIComponent(a.name)}}),j=await r.json();
+ if(!r.ok)return msg(j.detail,1);msg('Confira: amarelo = não localizado ou a decidir; azul = extraído da petição (CNJ, advogado).');
+ $('campos').innerHTML='';for(const[k,v]of Object.entries(j.campos)){const p=j.pendentes.includes(k),e=(j.extraidos||[]).includes(k),l=document.createElement('label');l.textContent=k+(e?' (extraído da petição)':'')+((j.dicas||{})[k]?' — DICA: '+j.dicas[k]:'');
+  const i=document.createElement(k=='advogado'?'select':String(v).length>80?'textarea':'input');
+  if(k=='advogado'){i.innerHTML='<option value="">— escolha —</option>'+EQUIPE.map(n=>'<option>'+n+'</option>').join('')}
+  i.value=v;i.dataset.k=k;if(p)i.className='pend';if(e)i.className='ext';l.append(i);$('campos').append(l)}
+ $('conf').hidden=false};
+$('conf').onsubmit=async ev=>{ev.preventDefault();const campos={};document.querySelectorAll('[data-k]').forEach(i=>campos[i.dataset.k]=i.value);
+ const r=await fetch('confirmar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campos})}),j=await r.json();
+ if(!r.ok)return msg(j.detail,1);
+ msg(j.duplicado?'Esse processo já está na fila ou já foi cadastrado (pedido '+j.fila_id+'); nada foi enviado de novo.':j.reaberto?'Pedido '+j.fila_id+' reaberto com os dados corrigidos.':'Enviado para cadastro (pedido '+j.fila_id+').');acompanhar(j.fila_id)};  /* o formulario fica: se der erro, corrija e confirme de novo */
+async function acompanhar(id){for(let n=0;n<120;n++){await new Promise(r=>setTimeout(r,5000));
+ const r=await fetch('status/'+id),j=await r.json();if(!r.ok)return msg(j.detail,1);
+ if(j.estado=='cadastrado')return msg('Cadastrado no Legal One (processo '+j.processo_id+'). A validação segue pelos cartões do Teams.');
+ if(j.estado=='erro')return msg('Não cadastrou: '+j.erro,1);msg('Pedido '+id+': '+j.estado+'…')}}
+</script>"""
+
+
+@app.get("/", response_class=HTMLResponse)
+def pagina(_usuario: dict = Depends(lg.exigir_usuario)):
+    return (PAGINA.replace("%%ADV%%", "".join(f"<option>{html.escape(n)}</option>" for n in equipe.EQUIPE))
+            .replace("%%EQUIPE_JSON%%", json.dumps(list(equipe.EQUIPE)).replace("<", "\\u003c")))

@@ -69,8 +69,14 @@ def extrair_campos(texto: str, informados: dict, brain) -> dict:
     if len(texto) > MAX_CHARS:
         logger.warning("[ARQUIVO] texto com %d caracteres; cortado em %d", len(texto), MAX_CHARS)
         texto = texto[:MAX_CHARS]
-    dica = {k: v for k, v in informados.items() if k in INFORMADOS and v}
-    prompt = f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n\nTEXTO DA PECA:\n{texto}"
+    dica = {k: v for k, v in informados.items() if k in INFORMADOS + ("escritorio_representa",) and v}
+    polo = dica.get("escritorio_representa")
+    regra = (f"REGRA DE POLO (vale no lugar da regra de polo do sistema): o escritorio representa o {polo}. "
+             f"cliente = essa parte; contrario = a parte oposta; posicao = {polo}.\n\n") if polo else ""
+    if not dica.get("advogado"):
+        regra += ("ADVOGADO nao informado: `advogado` = o advogado do escritorio que ASSINA a peca (no final); "
+                  "se varios assinarem, o primeiro. Nunca o advogado da parte contraria.\n\n")
+    prompt = f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n\n{regra}TEXTO DA PECA:\n{texto}"
     bruto = brain.ask(prompt, system=PROMPT.read_text(encoding="utf-8"), **_modelo_sem_thinking(brain))
     i, j = bruto.find("{"), bruto.rfind("}")
     try:
@@ -84,7 +90,8 @@ def extrair_campos(texto: str, informados: dict, brain) -> dict:
 
 def preparar(dados: dict, brain, token: str, baixar=baixar_do_sharepoint) -> dict:
     arq = dados["arquivo"]
-    texto = texto_do_arquivo(baixar(arq, token), arq.get("nome", ""))
+    conteudo = baixar(arq, token)
+    texto = texto_do_arquivo(conteudo, arq.get("nome", ""))
     campos = extrair_campos(texto, dados, brain)
     campos.update({k: v for k, v in dados.items() if k in INFORMADOS and v})  # o advogado manda
     if len(re.sub(r"\D", "", str(campos.get("cnj") or ""))) != 20:
