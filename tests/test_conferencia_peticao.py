@@ -1,5 +1,6 @@
 """Conferencia da peticao trabalhista (passo 1): so dados ficticios; o modelo e' simulado."""
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -40,6 +41,7 @@ class Brain:
     evidencias = '{"itens": []}'   # passo de evidencia (evidencia_campos): por padrao nao sustenta nada
     evid_erro = None
     catalogo = '{"pedidos": []}'   # por padrao o modelo nao escolhe nenhum pedido do catalogo
+    juris = '{"pedidos": []}'      # por padrao nenhum precedente aplicavel: vale o padrao do escritorio
 
     def __init__(self):
         self.catalogo_prompts = []
@@ -48,6 +50,9 @@ class Brain:
         self.evid_prompts = []
 
     def ask(self, prompt, system=None, **kw):
+        if "CANDIDATOS:" in prompt:   # passo de jurisprudencia (jurisprudencia.py)
+            self.juris_prompts = getattr(self, "juris_prompts", []) + [prompt]
+            return self.juris
         if "CATALOGO DE PEDIDOS" in prompt:   # passo do catalogo de pedidos: nao conta como leitura
             self.catalogo_prompts.append(prompt)
             return self.catalogo
@@ -109,7 +114,7 @@ def test_probabilidade_e_grau_vem_preenchidos_pelo_padrao_do_escritorio_e_com_di
     r = _extrair(c, polo=polo).json()
     assert r["campos"]["probabilidade"] == prob and r["campos"]["grau_probabilidade"] == "Possível"
     assert not {"probabilidade", "grau_probabilidade"} & set(r["pendentes"])
-    assert "jurisprudencia" in r["dicas"]["grau_probabilidade"] and "probabilidade" in r["dicas"]
+    assert "precedente do TST" in r["dicas"]["grau_probabilidade"] and "probabilidade" in r["dicas"]
 
 
 def test_procedimento_nao_localizado_continua_pendente(c):
@@ -764,3 +769,23 @@ def test_se_o_passo_do_catalogo_falha_fica_o_que_foi_extraido_e_a_leitura_segue(
 def test_o_prompt_do_risco_manda_repetir_o_valor_que_cobre_mais_de_um_assunto():
     # medido 16/12: "FGTS com multa de 40%: R$ 3.000,00" ia so' num dos dois assuntos e o risco do processo ficava vazio
     assert "mesmo valor" in cf.PROMPT_RISCO and "repita" in cf.PROMPT_RISCO.lower()
+
+
+def test_jurisprudencia_verificada_substitui_o_padrao_e_mostra_a_fonte(c, monkeypatch):
+    base = [{"id": "SUM-437", "tipo": "Súmula", "titulo": "INTERVALO INTRAJORNADA PARA REPOUSO E ALIMENTAÇÃO",
+             "texto": "A não concessão ou a concessão parcial do intervalo intrajornada mínimo implica o pagamento total do período correspondente."}]
+    monkeypatch.setattr(cf.jp, "BASE", base)
+    c.brain.catalogo = json.dumps({"pedidos": [{"nome": "Intervalo intrajornada", "valor": ""}]})
+    monkeypatch.setattr(cf.pcat, "_POR_CHAVE", {**cf.pcat._POR_CHAVE, cf.pcat._chave("Intervalo intrajornada"): "Intervalo intrajornada"})
+    c.brain.juris = json.dumps({"pedidos": [{"pedido": "Intervalo intrajornada", "precedente": "SUM-437", "favorece": "reclamante",
+                                             "trecho": "a não concessão ou a concessão parcial do intervalo intrajornada mínimo implica o pagamento total"}]})
+    r = _extrair(c, polo="Reclamante").json()
+    assert r["campos"]["probabilidade"] == "Êxito" and r["campos"]["grau_probabilidade"] == "Provável"
+    assert r["jurisprudencia"]["fontes"][0]["id"] == "SUM-437" and cf.jp.ATUALIZADO_EM in r["jurisprudencia"]["base"]
+    assert "SUM-437" in r["dicas"]["grau_probabilidade"] and cf.jp.ATUALIZADO_EM in r["dicas"]["grau_probabilidade"]
+
+
+def test_sem_precedente_aplicavel_continua_o_padrao_do_escritorio(c):
+    r = _extrair(c, polo="Reclamado").json()
+    assert r["jurisprudencia"] is None
+    assert r["campos"]["probabilidade"] == "Perda" and r["campos"]["grau_probabilidade"] == "Possível"
