@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse
 import conferencia_login as lg
 import equipe
 import evidencia_campos as evc
+import jurisprudencia as jp
 import pedidos_catalogo as pcat
 import peticao_arquivo as pa
 
@@ -144,10 +145,19 @@ def _valor_reais(txt) -> float | None:
         return None
 
 
-def _dicas(campos: dict) -> dict:
+def _juris_resposta(juris: dict | None) -> dict | None:
+    return {"fontes": juris["fontes"], "base": f"Livro de Jurisprudência do TST, edição de {jp.ATUALIZADO_EM}"} if juris else None
+
+
+def _dicas(campos: dict, juris: dict | None = None) -> dict:
     """Avisos ao advogado; nunca alteram um valor."""
-    dicas = {k: "padrao do escritorio (sem pesquisa de jurisprudencia): confira" for k in ("probabilidade", "grau_probabilidade")
+    dicas = {k: "padrao do escritorio (sem precedente do TST aplicavel na base): confira" for k in ("probabilidade", "grau_probabilidade")
              if campos.get(k)}
+    if juris:
+        citados = ", ".join(sorted({f["id"] for f in juris["fontes"]}))
+        dicas["grau_probabilidade"] = (f"pelo TST ({citados}); base de {jp.ATUALIZADO_EM}, confira se o precedente continua vigente")
+        if juris.get("probabilidade"):
+            dicas["probabilidade"] = dicas["grau_probabilidade"]
     valor = _valor_reais(campos.get("valor_causa"))
     if valor is not None and valor <= 40 * SALARIO_MINIMO and "ordin" in _sem_acento(str(campos.get("procedimento"))):
         dicas["procedimento"] = (f"valor ate 40 salarios minimos (R$ {40 * SALARIO_MINIMO:,.0f}): confira se o rito e' sumarissimo"
@@ -342,6 +352,10 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain)
     if nomes:
         campos["pedidos"] = pcat.como_texto(nomes)
+    juris = await run_in_threadpool(jp.analisar, nomes, polo, brain, lido.get("texto", "")) if nomes else None   # so' precedente que o codigo conferiu
+    if juris:
+        campos["grau_probabilidade"] = juris["grau_probabilidade"]
+        campos["probabilidade"] = juris.get("probabilidade") or campos["probabilidade"]
     campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
     # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
     valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}
@@ -350,7 +364,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
@@ -424,6 +438,7 @@ $('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('co
   if((j.divergentes||[]).includes(k)){l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'as leituras divergiram neste campo: confira'}))}
   if((j.sem_evidencia||[]).includes(k)){i.classList.add('sem');l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'sem trecho no texto que confirme: confira'}))}
   $('campos').append(l)}
+ const J=j.jurisprudencia;if(J){const d=document.createElement('div');d.className='evid';d.innerHTML='<b>Jurisprudência consultada</b> — '+J.base+':<ul>'+J.fontes.map(f=>'<li>'+f.pedido+' → '+f.id+' ('+f.titulo+'), '+(f.posicao=='favoravel'?'a favor do cliente':'contra o cliente')+': «'+f.trecho+'»</li>').join('')+'</ul>';$('campos').append(d)}
  $('conf').hidden=false};
 $('conf').onsubmit=async ev=>{ev.preventDefault();const campos={};document.querySelectorAll('[data-k]').forEach(i=>campos[i.dataset.k]=i.value);
  const r=await fetch('confirmar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campos})}),j=await r.json();
