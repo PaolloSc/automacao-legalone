@@ -117,6 +117,18 @@ class LegalOneApiClient:
             logger.error("[POST] %s erro: %s", path, e)
             return 0, {"error": str(e)}
 
+    def delete_json(self, path: str) -> int:
+        """DELETE; devolve o status HTTP (204 = apagado, 0 = falha de rede)."""
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        try:
+            resp = self.session.delete(url, headers=self._headers(), timeout=self.timeout)
+            if resp.status_code >= 400:
+                logger.error("[DELETE] %s status=%s", path, resp.status_code)
+            return resp.status_code
+        except Exception as e:
+            logger.error("[DELETE] %s erro: %s", path, e)
+            return 0
+
     def patch_json(self, path: str, payload: dict) -> tuple[int, Any]:
         url = f"{self.base_url}/{path.lstrip('/')}"
         try:

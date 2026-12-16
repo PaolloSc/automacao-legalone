@@ -90,6 +90,10 @@ class Client:
         b = self.buscas.pop(0)
         return b if isinstance(b, dict) else {"value": b}
 
+    def delete_json(self, path):
+        self.deletes = getattr(self, "deletes", []) + [path]
+        return getattr(self, "delete_status", 204)
+
     def patch_json(self, path, payload):
         self.patches.append((path, payload))
         status = self.patch_status(payload) if callable(self.patch_status) else self.patch_status
@@ -386,3 +390,119 @@ def test_montar_campos_sem_natureza_resolvida_nao_posta():
     sem_natureza = {k: v for k, v in PAYLOAD.items() if k != "natureId"}
     with pytest.raises(ValueError, match="Natureza"):
         h.montar_campos(DADOS, sem_natureza, ROW_BQI)
+
+
+# --- Cliente sem cadastro: criado pela API (nao cai no navegador), so' se o contrato permitir ---
+
+@pytest.fixture
+def sem_cliente(monkeypatch):
+    """Payload como o builder devolve quando o cliente nao esta nos contatos (contrario ja existe)."""
+    p = copy.deepcopy(PAYLOAD)
+    p["participants"] = [x for x in p["participants"] if x["type"] != "Customer"]
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: copy.deepcopy(p))
+
+
+DADOS_NOVO = {**DADOS, "cliente": "Condomínio Edifício Exemplo", "posicao": "Reclamante",
+              "contrato_honorarios": "Hon - 0000080/001"}
+
+
+def test_cliente_novo_com_contrato_pro_bono_e_criado_pela_api_e_cadastra_sem_navegador(sem_cliente):
+    client, resolver = Client([[], [{"id": 9, "folder": "P"}]]), Resolver()
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, resolver))
+    assert r["sucesso"] and r["estado"] == "OK"
+    assert client.posts == [("Companies", {"name": "Condomínio Edifício Exemplo", "reason": h.MOTIVO_SEM_DOCUMENTO})]
+    assert page.preenchido["campos"]["Cliente.EnvolvidoId"] == "777"
+    assert resolver._lookup_cache["name:condominio edificio exemplo"] == 777   # o proximo processo reaproveita
+
+
+def test_cliente_novo_pessoa_fisica_com_cpf_leva_o_documento(sem_cliente):
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    dados = {**DADOS_NOVO, "cliente": "Maria Souza", "cpf_cliente": "12345678909"}
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), dados, CadApi(client, Resolver()))
+    assert r["sucesso"] and client.posts == [("Individuals", {"name": "Maria Souza", "identificationNumber": "123.456.789-09"})]
+
+
+def test_cliente_novo_com_contrato_de_outro_cliente_bloqueia_sem_criar_contato_orfao(sem_cliente):
+    client = Client([[]])
+    page = Page([ROW_OUTRO])
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
+    assert r["bloqueado"] and "Outro Cliente" in r["erro"]
+    assert getattr(client, "posts", []) == [] and page.context.request.posts == []
+
+
+def test_cliente_parecido_ja_cadastrado_bloqueia_sem_criar(sem_cliente):
+    client = Client([[]]); client.contatos = [{"id": 30804, "name": "Condomínio Edifício Chrysler"},
+                                              {"id": 5, "name": "Condomínio Edifício Exemplo II"}]
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
+    assert r["bloqueado"] and "Exemplo" in r["erro"] and getattr(client, "posts", []) == []
+    assert page.context.request.posts == []
+
+
+def test_api_nao_cria_cliente_cai_no_robo_sem_postar_form(sem_cliente):
+    client = Client([[]]); client.post_resp = (403, {"error": {"message": "scopes"}})
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
+    assert not r["sucesso"] and not r.get("bloqueado") and "nao criou o cliente" in r["erro"]
+    assert page.context.request.posts == []
+
+
+def test_cliente_e_contrario_novos_sao_criados_nesta_ordem_e_o_processo_sai(monkeypatch):
+    p = copy.deepcopy(PAYLOAD); p["participants"] = [x for x in p["participants"] if x["type"] == "PersonInCharge"]
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: copy.deepcopy(p))
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, Resolver()))
+    assert r["sucesso"] and [x[0] for x in client.posts] == ["Companies", "Individuals"]
+
+
+# --- Atomico: contato criado nesta execucao some se o processo nao sai ---
+
+def _sem_cliente_nem_contrario(monkeypatch):
+    p = copy.deepcopy(PAYLOAD); p["participants"] = [x for x in p["participants"] if x["type"] == "PersonInCharge"]
+    monkeypatch.setattr(legalone_api_payload, "build_lawsuit_payload", lambda *a, **k: copy.deepcopy(p))
+
+
+def test_form_que_mudou_apaga_os_contatos_criados_e_limpa_o_cache(monkeypatch):
+    _sem_cliente_nem_contrario(monkeypatch)
+    client, resolver = Client([[]]), Resolver()
+    page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, resolver))
+    assert not r["sucesso"] and r["estado"] == "FALHOU_ANTES"
+    assert client.deletes == ["Individuals/777", "Companies/777"]   # desfaz na ordem inversa
+    assert not any(v == 777 for v in resolver._lookup_cache.values())
+
+
+def test_falha_ao_criar_o_contrario_apaga_o_cliente_ja_criado(monkeypatch):
+    _sem_cliente_nem_contrario(monkeypatch)
+    client = Client([[]])
+    respostas = [(201, {"id": 777}), (403, {"error": "scopes"})]
+    client.post_json = lambda path, payload: (client.__dict__.setdefault("posts", []).append((path, payload)) or respostas.pop(0))
+    page = Page([ROW_PRO_BONO])
+    r = h.cadastrar_processo_http(page, {**DADOS_NOVO, "contrario": "Fulano de Tal Exemplo"}, CadApi(client, Resolver()))
+    assert r["estado"] == "FALHOU_ANTES" and client.deletes == ["Companies/777"] and page.context.request.posts == []
+
+
+def test_processo_criado_nao_apaga_contato(sem_cliente):
+    client = Client([[], [{"id": 9, "folder": "P"}]])
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), DADOS_NOVO, CadApi(client, Resolver()))
+    assert r["sucesso"] and not getattr(client, "deletes", [])
+
+
+def test_estado_incerto_nao_apaga_contato(sem_cliente):
+    client = Client([[], []])   # form enviado, processo nao apareceu: pode existir
+    r = h.cadastrar_processo_http(Page([ROW_PRO_BONO]), DADOS_NOVO, CadApi(client, Resolver()), _atrasos_pos_post=(0.0,))
+    assert r["estado"] == "INCERTO" and not getattr(client, "deletes", [])
+
+
+def test_contato_que_ja_existia_nunca_e_apagado(monkeypatch):
+    client = Client([[]]); page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, DADOS, CadApi(client, Resolver()))
+    assert not r["sucesso"] and not getattr(client, "deletes", [])
+
+
+def test_se_nao_conseguir_apagar_avisa_qual_contato_ficou(sem_cliente):
+    client = Client([[]]); client.delete_status = 500
+    page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
+    r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
+    assert not r["sucesso"] and "Companies/777" in r["erro"]
