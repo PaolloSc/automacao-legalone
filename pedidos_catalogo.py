@@ -19,9 +19,11 @@ CATALOGO: list[str] = json.loads((Path(__file__).with_name("catalogo_pedidos_tra
 MAX_TEXTO = 60_000
 
 SYSTEM = ("Voce casa os PEDIDOS de uma peticao trabalhista com o CATALOGO DE PEDIDOS do sistema. Devolva SOMENTE JSON: "
-          '{"pedidos": ["nome do catalogo", ...]}. Cada nome deve ser copiado EXATAMENTE de uma linha do catalogo. '
-          "Escolha o item mais especifico que cobre cada pedido (ex.: 'horas extras e reflexos' e nao 'Horas Extras', se a "
-          "peca pede os reflexos). Inclua so' o que a peca realmente pede; nao invente e nao repita. "
+          '{"pedidos": [{"nome": "nome do catalogo", "valor": "R$ 0,00"}, ...]}. O nome deve ser copiado EXATAMENTE de uma linha '
+          "do catalogo. O valor e' o que a peca pede para aquele pedido, em reais; se a peca nao disser (ou o pedido nao for "
+          "de pagamento, como justica gratuita), deixe o valor vazio. Se um mesmo valor cobre dois itens do catalogo, repita-o "
+          "nos dois. Escolha o item mais especifico que cobre cada pedido (ex.: 'horas extras e reflexos' e nao 'Horas Extras', "
+          "se a peca pede os reflexos). Inclua so' o que a peca realmente pede; nao invente e nao repita. "
           "Se nenhum item servir, devolva a lista vazia.")
 
 
@@ -33,8 +35,42 @@ def _chave(t) -> str:
 _POR_CHAVE = {_chave(n): n for n in CATALOGO}
 
 
-def escolher(texto: str, brain) -> list[str] | None:
-    """Nomes do catalogo (grafia do catalogo, na ordem do modelo, sem repetir). None = o passo falhou."""
+def _reais(txt) -> float | None:
+    t = re.sub(r"[^\d.,]", "", str(txt or ""))
+    if not t:
+        return None
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif not re.fullmatch(r"\d+\.\d{1,2}", t):
+        t = t.replace(".", "")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def _valores_da_peca(texto: str) -> set:
+    """Todo numero que aparece na peca: o valor de um pedido so' vale se estiver aqui."""
+    achados = set()
+    for m in re.finditer(r"\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:,\d{2})?", texto or ""):
+        v = _reais(m.group(0))
+        if v:
+            achados.add(v)
+    return achados
+
+
+def _formata(v: float) -> str:
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def como_texto(pedidos: list) -> str:
+    """Campo `pedidos` da tela e da fila: 'Nome | R$ 10.000,00; Outro' (o cadastro le' esse formato)."""
+    return "; ".join(f"{p['pedido']} | {p['valor']}" if p.get("valor") else p["pedido"] for p in pedidos)
+
+
+def escolher(texto: str, brain) -> list | None:
+    """[{pedido, valor}]: nome na grafia do catalogo (ordem do modelo, sem repetir); valor so' se estiver na peca
+    ('R$ 10.000,00'), senao vazio. None = o passo falhou."""
     if not (texto or "").strip():
         return []
     linhas = "\n".join(CATALOGO)
@@ -48,9 +84,12 @@ def escolher(texto: str, brain) -> list[str] | None:
     except Exception as e:  # noqa: BLE001 - qualquer falha deixa o que foi extraido
         logger.warning("[PEDIDOS] catalogo indisponivel (%s)", type(e).__name__)
         return None
-    achados = []
-    for nome in itens:
+    existentes, achados = _valores_da_peca(texto), []
+    for it in itens:
+        nome, valor = (it.get("nome") or it.get("pedido"), it.get("valor")) if isinstance(it, dict) else (it, "")
         oficial = _POR_CHAVE.get(_chave(nome)) if isinstance(nome, str) else None
-        if oficial and oficial not in achados:
-            achados.append(oficial)
+        if not oficial or any(a["pedido"] == oficial for a in achados):
+            continue
+        v = _reais(valor)
+        achados.append({"pedido": oficial, "valor": _formata(v) if v and v in existentes else ""})
     return achados

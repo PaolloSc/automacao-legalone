@@ -101,7 +101,8 @@ PROMPT_RISCO = (
     "Use so codigos que existam na tabela; pedido sem assunto correspondente nao entra. "
     "Pedido declaratorio ou que nao envolva pagamento (grupo economico, responsabilidade solidaria ou subsidiaria, "
     "justica gratuita, honorarios, oficios, citacao) nao entra; reflexos e FGTS ja estao dentro do pedido principal, "
-    "nao sao itens a parte.")
+    "nao sao itens a parte. Se um mesmo valor cobre mais de um assunto (ex.: FGTS e multa de 40%, com um valor so'), "
+    "repita esse valor em cada um desses assuntos.")
 
 
 # UF -> TRT. SP fica de fora de proposito: tem TRT-2 e TRT-15, e so a cidade decidiria (nunca chutar).
@@ -335,7 +336,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     # o Legal One so' aceita pedido do catalogo: o modelo escolhe os nomes e o codigo confere (falhou/nada: fica o extraido)
     nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain)
     if nomes:
-        campos["pedidos"] = "; ".join(nomes)
+        campos["pedidos"] = pcat.como_texto(nomes)
     campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
     # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
     valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}

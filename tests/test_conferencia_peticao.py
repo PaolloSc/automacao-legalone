@@ -734,10 +734,10 @@ def test_pagina_marca_campo_em_que_as_leituras_divergiram(c):
 # ---- pedidos: a peticao diz "a) horas extras ... (R$ 10.000,00)"; o Legal One so' aceita o nome do catalogo
 def test_pedidos_viram_nomes_do_catalogo_e_o_texto_original_fica_na_descricao(c):
     import json
-    c.brain.catalogo = json.dumps({"pedidos": ["Horas extras e reflexos", "Danos Morais", "Inventado"]})
-    _modelo(c, pedidos="a) horas extras (R$ 10.000,00); b) danos morais (R$ 5.000,00)", descricao_pedidos="texto longo dos pedidos")
-    r = _extrair(c).json()["campos"]
-    assert r["pedidos"] == "Horas extras e reflexos; Danos Morais" and r["descricao_pedidos"] == "texto longo dos pedidos"
+    c.brain.catalogo = json.dumps({"pedidos": [{"nome": "Horas extras e reflexos", "valor": "R$ 10.000,00"}, {"nome": "Danos Morais", "valor": ""}, "Inventado"]})
+    _modelo(c, pedidos="a) horas extras (R$ 10.000,00); b) danos morais", descricao_pedidos="texto longo dos pedidos")
+    r = _extrair(c, corpo=_docx(TEXTO + ["horas extras e reflexos no valor de R$ 10.000,00"])).json()["campos"]
+    assert r["pedidos"] == "Horas extras e reflexos | R$ 10.000,00; Danos Morais" and r["descricao_pedidos"] == "texto longo dos pedidos"
     assert "CATALOGO DE PEDIDOS" in c.brain.catalogo_prompts[0]
 
 
@@ -751,3 +751,8 @@ def test_se_o_passo_do_catalogo_falha_fica_o_que_foi_extraido_e_a_leitura_segue(
     _modelo(c, pedidos="a) horas extras")
     r = _extrair(c)
     assert r.status_code == 200 and r.json()["campos"]["pedidos"] == "a) horas extras"
+
+
+def test_o_prompt_do_risco_manda_repetir_o_valor_que_cobre_mais_de_um_assunto():
+    # medido 16/12: "FGTS com multa de 40%: R$ 3.000,00" ia so' num dos dois assuntos e o risco do processo ficava vazio
+    assert "mesmo valor" in cf.PROMPT_RISCO and "repita" in cf.PROMPT_RISCO.lower()

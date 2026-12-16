@@ -513,3 +513,21 @@ def test_decisao_grava_sempre_fase_decisoria():
             return {"Decisória": 22, "Recursal": 6}.get(n)
 
     assert build_decision_payload({"fase": "Recursal"}, R())["phaseId"] == 22
+
+
+def test_pedidos_em_texto_aceitam_nome_pipe_valor_e_alimentam_o_valor_do_pedido():
+    from legalone_api_payload import _pedidos, build_claims
+    r = _pedidos("Horas extras e reflexos | R$ 10.000,00; Justiça gratuita; Trabalhista: Danos Morais | R$ 5.000,00")
+    assert r == [{"pedido": "Horas extras e reflexos", "valor": "R$ 10.000,00"}, {"pedido": "Justiça gratuita"},
+                 {"pedido": "Danos Morais", "valor": "R$ 5.000,00"}]
+
+    class Res:
+        def resolve_claim_type(self, nome, nat=None): return {"Horas extras e reflexos": 73, "Justiça gratuita": 180}.get(nome)
+    claims = build_claims(_pedidos("Horas extras e reflexos | R$ 10.000,00; Justiça gratuita"), Res(), nature_id=6)
+    assert claims[0]["claimRatings"][0]["ClaimAmount"] == {"Value": 10000.0}
+    assert "ClaimAmount" not in claims[1]["claimRatings"][0]
+
+
+def test_pedidos_so_com_nome_continuam_iguais():
+    from legalone_api_payload import _pedidos
+    assert _pedidos("Danos Morais; Horas Extras") == [{"pedido": "Danos Morais"}, {"pedido": "Horas Extras"}]
