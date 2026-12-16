@@ -346,6 +346,9 @@ def test_advogado_escolhido_vale_mais_que_a_assinatura(c):
 def test_a_ia_so_e_orientada_a_ler_a_assinatura_quando_o_advogado_nao_foi_escolhido(c):
     _extrair(c, advogado=None)
     assert "ASSINA a peca" in c.brain.visto[0]
+    # a regra do prompt compartilhado (responsavel por area, nunca o que assina) NAO vale aqui: era ela que fazia a IA
+    # devolver nomes da tabela que nao estao na peca (medido 16/12: 2 em 8 chamadas)
+    assert "tabela de areas" in c.brain.visto[0] and "nao vale" in c.brain.visto[0]
     _extrair(c)
     assert "ASSINA a peca" not in c.brain.visto[0]
 

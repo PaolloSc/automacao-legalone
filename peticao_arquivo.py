@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 import requests
@@ -36,6 +38,28 @@ def baixar_do_sharepoint(arquivo: dict, token: str) -> bytes:
     return r.content
 
 
+# OCR local (o texto nao sai da maquina). O Docling e' pesado (torch): fica num python ISOLADO, nunca no venv principal;
+# DOCLING_PYTHON aponta para ele. Sem a variavel, PDF sem texto continua recusado.
+_DOCLING = ("import sys; from docling.document_converter import DocumentConverter as D; "
+            "print(D().convert(sys.argv[1]).document.export_to_markdown())")
+
+
+def _ocr_docling(conteudo: bytes) -> str:
+    py = os.getenv("DOCLING_PYTHON")
+    if not py:
+        return ""
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "peca.pdf"
+        f.write_bytes(conteudo)
+        try:  # ~100 s na 1a vez (carrega modelos); acima de 280 s desiste
+            r = subprocess.run([py, "-c", _DOCLING, str(f)], capture_output=True, text=True, encoding="utf-8",
+                               timeout=280, env={**os.environ, "PYTHONUTF8": "1"})
+        except (subprocess.TimeoutExpired, OSError):
+            logger.warning("[ARQUIVO] docling falhou (timeout/execucao)")
+            return ""
+    return r.stdout if r.returncode == 0 else ""
+
+
 def texto_do_arquivo(conteudo: bytes, nome: str) -> str:
     ext = (nome or "").lower().rsplit(".", 1)[-1]
     if ext == "docx":
@@ -48,6 +72,8 @@ def texto_do_arquivo(conteudo: bytes, nome: str) -> str:
     elif ext == "pdf":
         from pypdf import PdfReader
         texto = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(conteudo)).pages)
+        if len(texto.strip()) < MIN_CHARS:  # escaneado: tenta OCR local (se configurado)
+            texto = _ocr_docling(conteudo) or texto
     else:
         raise ErroArquivo(f"formato .{ext} nao suportado (mande PDF ou DOCX)")
     if len(texto.strip()) < MIN_CHARS:
@@ -73,9 +99,11 @@ def extrair_campos(texto: str, informados: dict, brain) -> dict:
     polo = dica.get("escritorio_representa")
     regra = (f"REGRA DE POLO (vale no lugar da regra de polo do sistema): o escritorio representa o {polo}. "
              f"cliente = essa parte; contrario = a parte oposta; posicao = {polo}.\n\n") if polo else ""
-    if not dica.get("advogado"):
-        regra += ("ADVOGADO nao informado: `advogado` = o advogado do escritorio que ASSINA a peca (no final); "
-                  "se varios assinarem, o primeiro. Nunca o advogado da parte contraria.\n\n")
+    if polo and not dica.get("advogado"):  # so' a pagina de conferencia (o robo da fila nao manda escritorio_representa)
+        regra += ("ADVOGADO nao informado: esta peca e' do NOSSO escritorio, entao `advogado` = o advogado do escritorio "
+                  "que ASSINA a peca (no final); se varios assinarem, o primeiro. Nunca o da parte contraria. "
+                  "A regra 'nunca o advogado que assina' e a tabela de areas do sistema nao vale aqui: "
+                  "nao escolha nome por area; so' um nome que aparece na peca.\n\n")
     prompt = f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n\n{regra}TEXTO DA PECA:\n{texto}"
     bruto = brain.ask(prompt, system=PROMPT.read_text(encoding="utf-8"), **_modelo_sem_thinking(brain))
     i, j = bruto.find("{"), bruto.rfind("}")
