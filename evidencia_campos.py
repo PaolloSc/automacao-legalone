@@ -54,6 +54,8 @@ def suportado(campo: str, valor: str, trecho: str) -> bool:
         return False
     alvo = _norm(trecho)
     achadas = sum(1 for p in toks if p in alvo.split())
+    if campo == "advogado":   # o valor e' o nome cadastrado (completo); a peca assina com nome mais curto: 2 palavras bastam
+        return achadas >= min(len(toks), 2)
     return achadas >= min(len(toks), 2) and achadas / len(toks) >= 0.6
 
 
