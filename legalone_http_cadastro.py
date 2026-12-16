@@ -279,20 +279,14 @@ def procurar_contato(client, nome: str, doc: str = "") -> int | None:
     return None
 
 
-def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
-    """Acha o contrario na API oficial ou, se nao existir, cria. Devolve o
-    participante pronto para o payload. Excecao se a API nao criar (cai no robo);
-    CadastroBloqueado se houver contato parecido (a equipe decide)."""
-    from legalone_api_payload import _doc_contrario, _posicao_contrario
+def _garantir_contato(client, resolver, nome: str, doc: str, rotulo: str):
+    """Acha o contato na API oficial ou, se nao existir, cria. -> id. RuntimeError se a API nao criar
+    (cai no robo); CadastroBloqueado se houver contato parecido (a equipe decide)."""
     from legalone_field_resolver import _mascarar_documento, _normalize
 
-    nome = re.sub(r"\s*\([^)]*\)\s*$", "", str(dados.get("contrario") or "")).strip()
-    if not nome:
-        raise ValueError("Contrario principal ausente no Copilot")
-    doc = re.sub(r"\D", "", _doc_contrario(dados))
     contato = procurar_contato(client, nome, doc)
     if contato:
-        logger.info("[HTTP] Contrario %r ja existe (id=%s) - reaproveitado", nome, contato)
+        logger.info("[HTTP] %s %r ja existe (id=%s) - reaproveitado", rotulo, nome, contato)
     else:
         corpo = {"name": nome}
         if len(doc) in (11, 14):
@@ -303,17 +297,46 @@ def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
         status, body = client.post_json(recurso, corpo)
         contato = body.get("id") if isinstance(body, dict) else None
         if not (200 <= status < 300 and contato):
-            raise RuntimeError(f"API nao criou o contrario {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
-        logger.info("[HTTP] Contrario %r criado pela API (%s id=%s)", nome, recurso, contato)
+            raise RuntimeError(f"API nao criou o {rotulo.lower()} {nome!r} ({recurso}): HTTP {status} {str(body)[:200]}")
+        logger.info("[HTTP] %s %r criado pela API (%s id=%s)", rotulo, nome, recurso, contato)
     # O resolver e reaproveitado entre processos e guardou "nao encontrado":
-    # sem isto, o proximo processo com o mesmo contrario procuraria/criaria de novo.
+    # sem isto, o proximo processo com o mesmo contato procuraria/criaria de novo.
     cache = getattr(resolver, "_lookup_cache", None)
     if isinstance(cache, dict):
         cache[f"name:{_normalize(nome)}"] = contato
         if doc:
             cache[doc] = contato
+    return contato
+
+
+def _sem_papel(nome) -> str:
+    return re.sub(r"\s*\([^)]*\)\s*$", "", str(nome or "")).strip()   # "Fulano (Autor)" -> "Fulano"
+
+
+def garantir_contrario_pela_api(client, resolver, dados: dict) -> dict:
+    """Contrario: acha ou cria. Devolve o participante pronto para o payload."""
+    from legalone_api_payload import _doc_contrario, _posicao_contrario
+
+    nome = _sem_papel(dados.get("contrario"))
+    if not nome:
+        raise ValueError("Contrario principal ausente no Copilot")
+    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_contrario(dados)), "Contrario")
     participante = {"contactId": contato, "isMainParticipant": True, "type": "OtherParty"}
     posicao = resolver.resolve_posicao(_posicao_contrario(dados))
+    if posicao:
+        participante["positionId"] = posicao
+    return participante
+
+
+def garantir_cliente_pela_api(client, resolver, dados: dict) -> dict:
+    """Cliente que nao esta nos contatos: acha ou cria pela API (o navegador demora e quebra).
+    So' e' chamado depois de o contrato permitir um cliente novo (nao deixa contato orfao)."""
+    from legalone_api_payload import _doc_cliente, _normalizar_posicao, _posicao_cliente
+
+    nome = _sem_papel(dados.get("cliente"))
+    contato = _garantir_contato(client, resolver, nome, re.sub(r"\D", "", _doc_cliente(dados)), "Cliente")
+    participante = {"contactId": contato, "isMainParticipant": True, "type": "Customer"}
+    posicao = resolver.resolve_posicao(_normalizar_posicao(_posicao_cliente(dados)))
     if posicao:
         participante["positionId"] = posicao
     return participante
@@ -363,6 +386,13 @@ def cadastrar_processo_http(page, dados: dict, cad_api,
                                     headers={"X-Requested-With": "XMLHttpRequest"})  # sem ele volta HTML
         rows = ((r.json() or {}).get("Rows") or []) if r.ok else []
         cli = _participante(payload, "Customer").get("contactId")
+        if not cli and dados.get("cliente"):
+            # Cliente novo: so' um contrato "Pro bono" (coringa) pode ser dele; qualquer outro e' de outro
+            # cliente e bloqueia ANTES de criar o contato (nao deixa orfao).
+            escolher_contrato(rows, contrato, None)
+            novo = garantir_cliente_pela_api(client, cad_api.resolver, dados)
+            payload.setdefault("participants", []).append(novo)
+            cli = novo["contactId"]
         contrato_row = escolher_contrato(rows, contrato, cli)
 
         # So depois de passar pela duplicidade e pelo contrato: caso bloqueado
