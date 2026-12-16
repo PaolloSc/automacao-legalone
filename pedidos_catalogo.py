@@ -1,9 +1,9 @@
-"""Pedidos da peticao -> nomes do catalogo trabalhista do Legal One.
+"""Pedidos da peticao -> nomes do catalogo do Legal One (por natureza: Trabalhista, Civel, Empresarial).
 
 A API so' aceita pedido que exista em /litigationclaimtypename (por natureza): "a) horas extras (R$ 10.000,00)"
 nunca casa. O modelo escolhe nomes do catalogo e o CODIGO so' aceita nome que exista nele (grafia do catalogo).
-catalogo_pedidos_trabalhista.json e' um retrato da API (GET /litigationclaimtypename?$expand=linksNature,
-natureza Trabalhista); gere de novo quando a equipe mudar o catalogo.
+catalogo_pedidos_<natureza>.json e' um retrato da API (GET /litigationclaimtypename?$expand=linksNature); gere de novo
+com tools/gerar_catalogo_pedidos.py quando a equipe mudar o catalogo.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 CATALOGO: list[str] = json.loads((Path(__file__).with_name("catalogo_pedidos_trabalhista.json")).read_text(encoding="utf-8"))["pedidos"]
 MAX_TEXTO = 60_000
 
-SYSTEM = ("Voce casa os PEDIDOS de uma peticao trabalhista com o CATALOGO DE PEDIDOS do sistema. Devolva SOMENTE JSON: "
+SYSTEM = ("Voce casa os PEDIDOS de uma peticao com o CATALOGO DE PEDIDOS do sistema. Devolva SOMENTE JSON: "
           '{"pedidos": [{"nome": "nome do catalogo", "valor": "R$ 0,00"}, ...]}. O nome deve ser copiado EXATAMENTE de uma linha '
           "do catalogo. O valor e' o que a peca pede para aquele pedido, em reais; se a peca nao disser (ou o pedido nao for "
           "de pagamento, como justica gratuita), deixe o valor vazio. Se um mesmo valor cobre dois itens do catalogo, repita-o "
@@ -33,6 +33,23 @@ def _chave(t) -> str:
 
 
 _POR_CHAVE = {_chave(n): n for n in CATALOGO}
+_ARQUIVOS = {"trabalhista": "trabalhista", "civel": "civel", "empresarial": "empresarial"}
+_cache: dict[str, tuple[list[str], dict[str, str]] | None] = {}
+
+
+def catalogo(natureza: str = "Trabalhista"):
+    """(nomes, por_chave) da natureza, ou None se nao ha catalogo gerado para ela."""
+    k = _chave(natureza)
+    if k == "trabalhista":
+        return CATALOGO, _POR_CHAVE
+    if k not in _cache:
+        arq = Path(__file__).with_name(f"catalogo_pedidos_{_ARQUIVOS[k]}.json") if k in _ARQUIVOS else None
+        if arq and arq.exists():
+            nomes = json.loads(arq.read_text(encoding="utf-8"))["pedidos"]
+            _cache[k] = (nomes, {_chave(n): n for n in nomes})
+        else:
+            _cache[k] = None
+    return _cache[k]
 
 
 def _reais(txt) -> float | None:
@@ -68,12 +85,16 @@ def como_texto(pedidos: list) -> str:
     return "; ".join(f"{p['pedido']} | {p['valor']}" if p.get("valor") else p["pedido"] for p in pedidos)
 
 
-def escolher(texto: str, brain) -> list | None:
+def escolher(texto: str, brain, natureza: str = "Trabalhista") -> list | None:
     """[{pedido, valor}]: nome na grafia do catalogo (ordem do modelo, sem repetir); valor so' se estiver na peca
     ('R$ 10.000,00'), senao vazio. None = o passo falhou."""
     if not (texto or "").strip():
         return []
-    linhas = "\n".join(CATALOGO)
+    cat = catalogo(natureza)
+    if cat is None:
+        return None
+    nomes_cat, por_chave = cat
+    linhas = "\n".join(nomes_cat)
     prompt = f"CATALOGO DE PEDIDOS:\n{linhas}\n\nPECA:\n{texto[:MAX_TEXTO]}"
     try:
         import peticao_arquivo as pa
@@ -87,7 +108,7 @@ def escolher(texto: str, brain) -> list | None:
     existentes, achados = _valores_da_peca(texto), []
     for it in itens:
         nome, valor = (it.get("nome") or it.get("pedido"), it.get("valor")) if isinstance(it, dict) else (it, "")
-        oficial = _POR_CHAVE.get(_chave(nome)) if isinstance(nome, str) else None
+        oficial = por_chave.get(_chave(nome)) if isinstance(nome, str) else None
         if not oficial or any(a["pedido"] == oficial for a in achados):
             continue
         v = _reais(valor)

@@ -36,7 +36,7 @@ LOOKUP_CONTRATO = BASE + "/contratos/Negociacoes/LookupNegociacoesGrid"
 # natureza e texto livre do Copilot ("Tributário", "Reclamacao Trabalhista",
 # "Civel"), por isso casa por radical. Outra natureza = robo (nao adivinhar).
 # "ordin"/"procedimento comum": o agente as vezes manda o tipo de acao no lugar da area; sao civeis.
-AREA_POR_NATUREZA = {"tribut": 15, "trabalh": 12, "civ": 6, "ordin": 6, "procedimento comum": 6}
+AREA_POR_NATUREZA = {"tribut": 15, "trabalh": 12, "civ": 6, "ordin": 6, "procedimento comum": 6, "empresari": 21}   # 21 = area Empresarial (GET /areas, 16/12)
 
 # Campos personalizados obrigatorios do tenant, "Sim" nos dois.
 CUSTOM_FIELDS_FORM = {
