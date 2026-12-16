@@ -789,3 +789,54 @@ def test_sem_precedente_aplicavel_continua_o_padrao_do_escritorio(c):
     r = _extrair(c, polo="Reclamado").json()
     assert r["jurisprudencia"] is None
     assert r["campos"]["probabilidade"] == "Perda" and r["campos"]["grau_probabilidade"] == "Possível"
+
+
+# --- natureza: a mesma tela atende Trabalhista, Civel e Empresarial; o robo precisa saber qual
+def test_natureza_padrao_e_trabalhista_e_vai_no_pedido(c):
+    assert _extrair(c).json()["campos"]["natureza"] == "Trabalhista"
+
+
+@pytest.mark.parametrize("natureza,polo,cont,prob", [("Cível", "Autor", "Ativa", "Êxito"), ("Cível", "Réu", "Passiva", "Perda"),
+                                                    ("Empresarial", "Exequente", "Ativa", "Êxito"), ("Cível", "Executado", "Passiva", "Perda")])
+def test_civel_e_empresarial_usam_autor_reu_e_o_padrao_de_previsao(c, natureza, polo, cont, prob):
+    r = _extrair(c, natureza=natureza, polo=polo).json()["campos"]
+    assert r["natureza"] == natureza and r["posicao"] == polo and r["contingencia"] == cont
+    assert r["probabilidade"] == prob and r["grau_probabilidade"] == "Possível"
+
+
+def test_polo_tem_que_ser_da_natureza(c):
+    assert _extrair(c, natureza="Cível", polo="Reclamante").status_code == 422
+    assert _extrair(c, natureza="Trabalhista", polo="Autor").status_code == 422
+    assert _extrair(c, natureza="Tributário", polo="Autor").status_code == 422   # natureza sem suporte: nao chuta
+
+
+def test_civel_usa_o_catalogo_civel_e_nao_o_trabalhista(c):
+    c.brain.catalogo = json.dumps({"pedidos": [{"nome": "Agravo de Instrumento", "valor": ""}]})
+    r = _extrair(c, natureza="Cível", polo="Autor").json()["campos"]
+    assert r["pedidos"] == "Agravo de Instrumento" and "Agravo de Instrumento" in c.brain.catalogo_prompts[0]
+    assert "Horas extras e reflexos" not in c.brain.catalogo_prompts[0]
+
+
+def test_civel_nao_mostra_campos_trabalhistas_e_nao_usa_jurisprudencia_do_tst(c):
+    j = _extrair(c, natureza="Cível", polo="Autor").json()
+    assert not {"vinculo", "tipo_vinculo", "responsabilidade", "redirecionamento", "funcao_rcte", "vinculo_trabalhista"} & set(j["campos"])
+    assert j["jurisprudencia"] is None and getattr(c.brain, "juris_prompts", []) == []
+    assert "natureza" in j["dicas"]["grau_probabilidade"]   # a dica diz que nao ha base de jurisprudencia para esta natureza
+
+
+def test_confirmar_aceita_civel_e_manda_a_natureza_para_a_fila(c, monkeypatch):
+    enviados = []
+    class _R:
+        status_code = 202
+        def json(self): return {"id": 7, "status": "pendente"}
+    monkeypatch.setattr(cf, "_fila", lambda m, p, **k: enviados.append(k["json"]) or _R())
+    campos = {"tipo_cadastro": "CADASTRO INICIAL", "cnj": CNJ, "cliente": "Fulano", "contrario": "Beltrano", "posicao": "Autor",
+              "natureza": "Cível", "advogado": "Marcello Silva Nunes Leite"}
+    assert c.post("/confirmar", json={"campos": campos}).status_code == 200
+    assert enviados[0]["natureza"] == "Cível" and enviados[0]["posicao"] == "Autor"
+    assert c.post("/confirmar", json={"campos": {**campos, "posicao": "Reclamante"}}).status_code == 422   # polo de outra natureza
+
+
+def test_a_tela_oferece_a_escolha_da_natureza(c):
+    h = c.get("/").text
+    assert "id=natureza" in h and "Cível" in h and "Empresarial" in h

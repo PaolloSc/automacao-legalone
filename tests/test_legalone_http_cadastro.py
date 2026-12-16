@@ -506,3 +506,10 @@ def test_se_nao_conseguir_apagar_avisa_qual_contato_ficou(sem_cliente):
     page = Page([ROW_PRO_BONO]); page.faltou = ["Campo"]
     r = h.cadastrar_processo_http(page, DADOS_NOVO, CadApi(client, Resolver()))
     assert not r["sucesso"] and "Companies/777" in r["erro"]
+
+
+def test_natureza_empresarial_tem_centro_de_custo():
+    _, area = h.montar_campos({**DADOS, "natureza": "Empresarial"}, PAYLOAD, ROW_BQI)
+    assert area == 21
+    _, area = h.montar_campos({**DADOS, "natureza": "Cível"}, PAYLOAD, ROW_BQI)
+    assert area == 6

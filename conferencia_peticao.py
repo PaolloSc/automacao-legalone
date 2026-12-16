@@ -34,17 +34,26 @@ import peticao_arquivo as pa
 
 MAX_ARQUIVO = 60 * 1024 * 1024  # a inicial de 43 MB do PJe cabe (decisao Q12)
 TIPO = "CADASTRO INICIAL"        # v1: so' o cadastro inicial trabalhista (decisao Q6)
-POLOS = ("Reclamante", "Reclamado")
+NATUREZAS = ("Trabalhista", "Cível", "Empresarial")   # a mesma tela; o robo precisa saber qual (centro de custo, catalogo, polo)
+_POLOS_CIVEL = ("Autor", "Réu", "Requerente", "Requerido", "Exequente", "Executado")
+POLOS_POR_NATUREZA = {"Trabalhista": ("Reclamante", "Reclamado"), "Cível": _POLOS_CIVEL, "Empresarial": _POLOS_CIVEL}
+POLOS = POLOS_POR_NATUREZA["Trabalhista"]
+ATIVOS = {"Reclamante", "Autor", "Requerente", "Exequente"}   # polo ativo: contingencia Ativa
+TRABALHISTA = ("vinculo_trabalhista", "responsabilidade", "redirecionamento", "tipo_vinculo", "vinculo", "funcao_rcte")
+
+
+def _natureza(txt) -> str | None:
+    return next((n for n in NATUREZAS if _sem_acento(n) == _sem_acento(str(txt or "").strip())), None)
 REPETIR_SE_FALHAR = ("descricao_pedidos", "pedidos", "objetos")
 # Sem pesquisa de jurisprudencia o modelo so' chuta: vale o padrao trabalhista do escritorio (docs/COPILOT_AGENTE.md),
 # "Possivel"; Perda se o cliente e' reclamado, Exito se e' reclamante. O advogado ajusta (a dica avisa).
-PREVISAO = {"Reclamado": "Perda", "Reclamante": "Êxito"}
+PREVISAO = {p: ("Êxito" if p in ATIVOS else "Perda") for ps in POLOS_POR_NATUREZA.values() for p in ps}
 GRAU_PADRAO = "Possível"
-CONTINGENCIA = {"Reclamado": "Passiva", "Reclamante": "Ativa"}  # polo do CLIENTE
+CONTINGENCIA = {p: ("Ativa" if p in ATIVOS else "Passiva") for p in PREVISAO}  # polo do CLIENTE
 VAZIOS = ("", "NAO LOCALIZADO", None)
 # Campos Comuns do CADASTRO INICIAL (prompts/extracao_peticao.md): o resto que o modelo devolve (custas,
 # data_sentenca, cobranca_*...) e' de outros tipos e so' polui a conferencia.
-CAMPOS = ("tipo_cadastro", "cnj", "cliente", "contrario", "instancia", "fase", "contingencia", "probabilidade",
+CAMPOS = ("tipo_cadastro", "natureza", "cnj", "cliente", "contrario", "instancia", "fase", "contingencia", "probabilidade",
           "grau_probabilidade", "risco", "justificativa_risco", "contrato_honorarios", "incluir_relatorio",
           "funcao_rcte", "outros_envolvidos", "advogado", "procedimento", "cidade_comarca", "valor_causa", "objetos",
           "data_distribuicao", "pedidos", "vinculo_trabalhista", "descricao_pedidos", "responsabilidade",
@@ -55,7 +64,8 @@ RESULTADO = ("tipo_resultado", "resultado", "motivo_resultado", "data_resultado"
 
 
 def so_do_inicial(c: dict) -> dict:
-    return {k: v for k, v in c.items() if k in CAMPOS or (k in RESULTADO and v not in VAZIOS)}
+    trab = (c.get("natureza") or "Trabalhista") == "Trabalhista"   # vinculo/responsabilidade/... so' existem na trabalhista
+    return {k: v for k, v in c.items() if (k in CAMPOS and (trab or k not in TRABALHISTA)) or (k in RESULTADO and v not in VAZIOS)}
 
 
 
@@ -99,7 +109,7 @@ def cnj_formatado(txt: str) -> str | None:
 
 
 PROMPT_RISCO = (
-    "Voce casa os PEDIDOS de uma peticao trabalhista com os assuntos da TABELA DE ASSUNTOS (codigo|assunto). "
+    "Voce casa os PEDIDOS de uma peticao com os assuntos da TABELA DE ASSUNTOS (codigo|assunto). "
     'Responda SOMENTE com JSON: {"assuntos": [{"codigo": N, "valor": reais ou null}]}, um item por pedido que '
     "corresponda a um assunto da tabela, com o valor do pedido em reais SE a peticao o disser (senao null). "
     "Use so codigos que existam na tabela; pedido sem assunto correspondente nao entra. "
@@ -149,9 +159,11 @@ def _juris_resposta(juris: dict | None) -> dict | None:
     return {"fontes": juris["fontes"], "base": f"Livro de Jurisprudência do TST, edição de {jp.ATUALIZADO_EM}"} if juris else None
 
 
-def _dicas(campos: dict, juris: dict | None = None) -> dict:
+def _dicas(campos: dict, juris: dict | None = None, natureza: str = "Trabalhista") -> dict:
     """Avisos ao advogado; nunca alteram um valor."""
-    dicas = {k: "padrao do escritorio (sem precedente do TST aplicavel na base): confira" for k in ("probabilidade", "grau_probabilidade")
+    motivo = ("sem precedente do TST aplicavel na base" if natureza == "Trabalhista"
+              else f"sem base de jurisprudencia para a natureza {natureza}")
+    dicas = {k: f"padrao do escritorio ({motivo}): confira" for k in ("probabilidade", "grau_probabilidade")
              if campos.get(k)}
     if juris:
         citados = ", ".join(sorted({f["id"] for f in juris["fontes"]}))
@@ -273,13 +285,16 @@ def _risco_pela_tabela(campos: dict, cnj: str, brain, texto: str = "") -> tuple[
 
 @app.post("/extrair")
 async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str = "", contrato: str = "",
-                  x_nome_arquivo: str = Header(""), _usuario: dict = Depends(lg.exigir_usuario)):
+                  natureza: str = "Trabalhista", x_nome_arquivo: str = Header(""), _usuario: dict = Depends(lg.exigir_usuario)):
     erros = []
     cnj_ok = cnj_formatado(cnj) if cnj.strip() else None   # vazio: a IA tenta extrair da peticao
     if cnj.strip() and not cnj_ok:
         erros.append("o CNJ digitado e' invalido (confira os 20 digitos) ou deixe em branco para extrair da peticao")
-    if polo not in POLOS:
-        erros.append("diga qual parte o escritorio representa: Reclamante ou Reclamado")
+    nat = _natureza(natureza)
+    if not nat:
+        erros.append(f"natureza deve ser uma de: {', '.join(NATUREZAS)}")
+    elif polo not in POLOS_POR_NATUREZA[nat]:
+        erros.append("diga qual parte o escritorio representa: " + " ou ".join(POLOS_POR_NATUREZA[nat]))
     if advogado and advogado not in equipe.EQUIPE:  # lista fechada: Marcela, Marcello e Marcelo sao tres pessoas
         erros.append("escolha o advogado responsavel na lista (ou deixe em branco para pegar da assinatura)")
     if erros:
@@ -292,7 +307,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if len(corpo) > MAX_ARQUIVO:
         raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
     digitados = ({"cnj"} if cnj.strip() else set()) | ({"advogado"} if advogado else set())   # ja' sao dele: sem evidencia
-    informados = {"tipo_cadastro": TIPO, "advogado": advogado or None, "contrato_honorarios": contrato.strip(),
+    informados = {"tipo_cadastro": TIPO, "natureza": nat, "advogado": advogado or None, "contrato_honorarios": contrato.strip(),
                   "escritorio_representa": polo}
 
     brain = _brain()  # uma vez por requisicao
@@ -346,13 +361,15 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     campos.pop("escritorio_representa")
     campos.update(probabilidade=PREVISAO[polo], grau_probabilidade=GRAU_PADRAO, contingencia=CONTINGENCIA[polo])
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
-    campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
+    if nat == "Trabalhista":
+        campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
     campos = _normalizar(campos, lido.get("texto", ""))   # antes do risco: a UF da comarca escolhe a tabela
     # o Legal One so' aceita pedido do catalogo: o modelo escolhe os nomes e o codigo confere (falhou/nada: fica o extraido)
-    nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain)
+    nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain, nat)
     if nomes:
         campos["pedidos"] = pcat.como_texto(nomes)
-    juris = await run_in_threadpool(jp.analisar, nomes, polo, brain, lido.get("texto", "")) if nomes else None   # so' precedente que o codigo conferiu
+    juris = (await run_in_threadpool(jp.analisar, nomes, polo, brain, lido.get("texto", ""))
+             if nomes and nat == "Trabalhista" else None)   # a base do TST e' trabalhista; civel/empresarial: padrao (STJ fica para depois)   # so' precedente que o codigo conferiu
     if juris:
         campos["grau_probabilidade"] = juris["grau_probabilidade"]
         campos["probabilidade"] = juris.get("probabilidade") or campos["probabilidade"]
@@ -364,7 +381,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris, nat), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
@@ -376,10 +393,15 @@ async def confirmar(corpo: dict, usuario: dict = Depends(lg.exigir_usuario)):
     for k in ("cliente", "contrario"):
         if c.get(k) in VAZIOS or not str(c.get(k)).strip():
             erros.append(f"{k} nao preenchido")
-    if c.get("posicao") not in POLOS:
-        erros.append("posicao deve ser Reclamante ou Reclamado")
+    nat = _natureza(c.get("natureza") or "Trabalhista")
+    if not nat:
+        erros.append(f"natureza deve ser uma de: {', '.join(NATUREZAS)}")
+    elif c.get("posicao") not in POLOS_POR_NATUREZA[nat]:
+        erros.append("posicao deve ser " + " ou ".join(POLOS_POR_NATUREZA[nat]))
+    else:
+        c["natureza"] = nat
     if c.get("tipo_cadastro") != TIPO:
-        erros.append(f"esta pagina so' cadastra {TIPO} trabalhista")
+        erros.append(f"esta pagina so' cadastra {TIPO}")
     if c.get("advogado") not in equipe.EQUIPE:
         erros.append("advogado deve ser alguem da equipe")
     if erros:
@@ -414,20 +436,22 @@ PAGINA = """<!doctype html><meta charset=utf-8><meta name=viewport content="widt
 label{display:block;margin:8px 0 2px;font-weight:600}input,select,textarea{width:100%;box-sizing:border-box;padding:6px;border:1px solid #bbb;border-radius:4px;font:inherit}
 button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;border-radius:4px;font:inherit;cursor:pointer}
 .pend{background:#fff6d6}.ext{background:#e3f0ff}.sem{background:#ffe9d6}.evid{display:block;color:#555;font-weight:400;font-size:.8em}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
-<h2>Cadastro de petição inicial trabalhista</h2>
+<h2>Cadastro de petição inicial</h2>
 <form id=f>
 <label>Petição (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
 <label>Número do processo (CNJ) — vazio = extrair da petição<input id=cnj placeholder="0000000-00.0000.5.00.0000"></label>
-<label>O escritório representa<select id=polo><option>Reclamado<option>Reclamante</select></label>
+<label>Natureza<select id=natureza><option>Trabalhista<option>Cível<option>Empresarial</select></label>
+<label>O escritório representa<select id=polo></select></label>
 <label>Advogado responsável<select id=advogado><option value="">— pegar da assinatura da petição —</option>%%ADV%%</select></label>
 <label>Contrato de honorários (vazio = provisório)<input id=contrato></label>
 <button>Ler a petição</button></form>
 <div id=msg></div><form id=conf hidden><h3>Confira e corrija</h3><div id=campos></div><button>Confirmar</button></form>
 <script>
-const EQUIPE=%%EQUIPE_JSON%%;
+const EQUIPE=%%EQUIPE_JSON%%,POLOS=%%POLOS_JSON%%;
 const $=i=>document.getElementById(i),msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'erro':''};
+const poloOpcoes=()=>{$('polo').innerHTML=POLOS[$('natureza').value].map(p=>'<option>'+p+'</option>').join('')};$('natureza').onchange=poloOpcoes;poloOpcoes();
 $('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('conf').hidden=true;
- const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
+ const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,natureza:$('natureza').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
  const r=await fetch('extrair?'+q,{method:'POST',body:a,headers:{'X-Nome-Arquivo':encodeURIComponent(a.name)}}),j=await r.json();
  if(!r.ok)return msg(j.detail,1);msg('Confira: amarelo = não localizado ou a decidir; azul = extraído da petição (CNJ, advogado).');
  $('campos').innerHTML='';for(const[k,v]of Object.entries(j.campos)){const p=j.pendentes.includes(k),e=(j.extraidos||[]).includes(k),l=document.createElement('label');l.textContent=k+(e?' (extraído da petição)':'')+((j.dicas||{})[k]?' — DICA: '+j.dicas[k]:'');
@@ -454,4 +478,5 @@ async function acompanhar(id){for(let n=0;n<120;n++){await new Promise(r=>setTim
 @app.get("/", response_class=HTMLResponse)
 def pagina(_usuario: dict = Depends(lg.exigir_usuario)):
     return (PAGINA.replace("%%ADV%%", "".join(f"<option>{html.escape(n)}</option>" for n in equipe.EQUIPE))
-            .replace("%%EQUIPE_JSON%%", json.dumps(list(equipe.EQUIPE)).replace("<", "\\u003c")))
+            .replace("%%EQUIPE_JSON%%", json.dumps(list(equipe.EQUIPE)).replace("<", "\\u003c"))
+            .replace("%%POLOS_JSON%%", json.dumps(POLOS_POR_NATUREZA, ensure_ascii=False)))

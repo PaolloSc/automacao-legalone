@@ -120,3 +120,19 @@ def test_o_prompt_pede_o_valor_de_cada_pedido():
 def test_texto_do_campo_pedidos():
     r = [{"pedido": "Horas extras e reflexos", "valor": "R$ 10.000,00"}, {"pedido": "Justiça gratuita", "valor": ""}]
     assert pc.como_texto(r) == "Horas extras e reflexos | R$ 10.000,00; Justiça gratuita"
+
+
+# --- uma natureza, um catalogo (a pagina atende Trabalhista, Civel e Empresarial)
+def test_cada_natureza_tem_o_seu_catalogo():
+    assert "Agravo de Instrumento" in pc.catalogo("Cível")[0] and "Horas extras e reflexos" not in pc.catalogo("Cível")[0]
+    assert "Dissolução parcial da sociedade" in pc.catalogo("Empresarial")[0]
+    assert pc.catalogo("Trabalhista")[0] is pc.CATALOGO
+    assert pc.catalogo("Tributário") is None   # natureza sem catalogo gerado: o passo e' pulado, nao inventa
+
+
+def test_escolher_usa_o_catalogo_da_natureza_e_o_prompt_o_mostra():
+    b = Brain(_j("Agravo de Instrumento"))
+    r = pc.escolher("a parte agrava de instrumento", b, "Cível")
+    assert _n(r) == ["Agravo de Instrumento"] and "Agravo de Instrumento" in b.prompts[0] and "Horas extras e reflexos" not in b.prompts[0]
+    assert pc.escolher("texto", Brain(_j("Horas extras e reflexos")), "Cível") == []   # nome de outra natureza nao vale
+    assert pc.escolher("texto", Brain(_j("x")), "Tributário") is None
