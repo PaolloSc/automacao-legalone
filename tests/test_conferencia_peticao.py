@@ -700,8 +700,8 @@ def test_votar_texto_livre_fica_com_a_primeira_leitura_preenchida_e_nao_conta_di
 
 
 def test_votar_campo_que_so_uma_leitura_trouxe_vale():
-    r, _ = cf._votar([_l(), _l(), _l(advogado="Marco Tulio")], "")
-    assert r["advogado"] == "Marco Tulio"
+    r, _ = cf._votar([_l(), _l(), _l(data_citacao="10/01/2026")], "")
+    assert r["data_citacao"] == "10/01/2026"
 
 
 def test_votar_com_uma_unica_leitura_devolve_ela_normalizada_sem_divergencia():
@@ -922,3 +922,23 @@ def test_confirmar_recusa_natureza_alterada_depois_da_leitura(c, monkeypatch):
 def test_a_tela_trava_o_campo_natureza_e_manda_a_natureza_lida(c):
     h = c.get("/").text
     assert "natureza_lida" in h and "readOnly" in h
+
+
+def test_nao_avisa_divergencia_de_campo_que_o_codigo_decide(c, monkeypatch):
+    # as leituras divergem em campos que o codigo sobrescreve (risco, grau, probabilidade...): aviso falso, o valor nao veio do voto
+    _tres(monkeypatch, {"cliente": "A Ltda", "risco": "Alto", "grau_probabilidade": "Remota", "probabilidade": "Perda", "contingencia": "Ativa"},
+          {"cliente": "B SA", "risco": "Baixo", "grau_probabilidade": "Provável", "probabilidade": "Êxito", "contingencia": "Passiva"},
+          {"cliente": "A Ltda", "risco": "Médio", "grau_probabilidade": "Possível", "probabilidade": "Perda", "contingencia": "Ativa"})
+    r = _extrair(c).json()
+    assert r["divergentes"] == ["cliente"]
+
+
+def test_nao_avisa_divergencia_do_que_o_advogado_digitou(c, monkeypatch):
+    _tres(monkeypatch, {"cnj": "1"}, {"cnj": "2"}, {"cnj": "3"})
+    assert "cnj" not in _extrair(c).json()["divergentes"]   # o CNJ digitado vale; a leitura nem entra
+
+
+def test_advogado_com_grafias_diferentes_da_mesma_pessoa_nao_diverge(c, monkeypatch):
+    _tres(monkeypatch, {"advogado": "Marcello Leite"}, {"advogado": "Marcello Silva Nunes Leite"}, {"advogado": "Dr. Marcello S. N. Leite"})
+    r = _extrair(c, advogado=None).json()
+    assert "advogado" not in r["divergentes"]

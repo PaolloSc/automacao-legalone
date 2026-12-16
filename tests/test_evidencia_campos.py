@@ -125,3 +125,10 @@ def test_sem_langchain_ou_com_falha_nele_cai_no_json_puro(modelo):
         def with_structured_output(self, s): raise ImportError("langchain ausente")
     b = BrainLC(Quebra() if modelo == "quebra" else None, resposta=_json(cliente="ANA EXEMPLO  SOUZA, brasileira"))
     assert set(ev.coletar(TEXTO, {"cliente": "Ana Exemplo Souza"}, b)) == {"cliente"} and len(b.prompts) == 1
+
+
+def test_advogado_com_nome_mais_curto_na_assinatura_conta_como_sustentado():
+    # o valor e' o nome cadastrado (4 palavras); a peca assina "Marcello Leite": 2 palavras bastam para o advogado
+    assert ev.suportado("advogado", "Marcello Silva Nunes Leite", "Marcello Leite - OAB/MG 111.111")
+    assert not ev.suportado("advogado", "Marcello Silva Nunes Leite", "Leite Advogados Associados")   # 1 palavra: nao
+    assert not ev.suportado("cliente", "Empresa Grande Ficticia Ltda", "Empresa Ltda")                 # outros campos seguem a regra de 60%

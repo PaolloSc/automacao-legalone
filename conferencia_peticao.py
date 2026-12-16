@@ -95,6 +95,9 @@ CAMPOS = ("tipo_cadastro", "natureza", "cnj", "cliente", "contrario", "instancia
           "data_julgamento", "data_citacao", "redirecionamento", "posicao", "tipo_vinculo", "vinculo")
 LEITURAS = 3   # leituras independentes por peticao; vale o voto da maioria (a IA oscila entre rodadas)
 LIVRES = ("objetos", "pedidos", "descricao_pedidos")   # texto livre: nao da' para votar por igualdade
+# o valor destes campos nao vem do voto das leituras (o codigo ou o advogado decidem): divergencia deles seria aviso falso
+DECIDIDOS_PELO_CODIGO = {"natureza", "posicao", "contingencia", "probabilidade", "grau_probabilidade", "risco",
+                         "justificativa_risco", "tipo_cadastro", "contrato_honorarios", "escritorio_representa"}
 RESULTADO = ("tipo_resultado", "resultado", "motivo_resultado", "data_resultado")  # so' se ja houver decisao/acordo
 
 
@@ -264,6 +267,9 @@ def _votar(leituras: list, texto: str):
         l = dict(l)
         if "responsabilidade" in l:
             l["responsabilidade"] = _responsabilidade(str(l.get("responsabilidade") or ""), texto)
+        achado = equipe.resolver(str(l.get("advogado") or "")) if l.get("advogado") not in VAZIOS else None
+        if achado:   # "Marcello Leite" e "Marcello Silva Nunes Leite" sao a mesma pessoa: nao e' divergencia
+            l["advogado"] = achado[0]
         lidas.append(_normalizar(l, texto))
     campos, divergentes = {}, []
     for k in dict.fromkeys(k for l in lidas for k in l):
@@ -427,7 +433,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris, nat), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "divergentes": [k for k in lido.get("divergentes", []) if k not in DECIDIDOS_PELO_CODIGO and k not in digitados], "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris, nat), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
