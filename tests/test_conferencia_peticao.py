@@ -62,6 +62,7 @@ class Brain:
 def c(monkeypatch):
     b = Brain()
     monkeypatch.setattr(cf, "cerebro", b)
+    monkeypatch.setattr(cf, "LEITURAS", 1)   # os testes antigos contam chamadas: a votacao tem testes proprios (abaixo)
     cf.app.dependency_overrides[cf.lg.exigir_usuario] = lambda: {"email": "teste@escritorio", "nome": "Teste"}  # login: test_conferencia_login
     class _R:  # fila: test_conferencia_fila.py usa a fila real
         status_code = 202
@@ -634,3 +635,92 @@ def test_a_pagina_devolve_os_campos_normalizados(c):
     r = _extrair(c, corpo=_docx(TEXTO + ["VARA DO TRABALHO DE CONTAGEM/MG"])).json()["campos"]
     assert (r["cliente"], r["valor_causa"], r["cidade_comarca"], r["redirecionamento"]) == \
            ("Empresa Ficticia Ltda", "R$ 54.669,06", "Contagem/MG", "Nao")
+
+
+# ---- votacao: 3 leituras independentes; vale o valor que a maioria devolveu (medido 16/12: a leitura oscila)
+def test_em_producao_sao_tres_leituras():
+    assert cf.LEITURAS == 3
+
+
+def _l(**k):
+    return {"cliente": "Ana", "valor_causa": "R$ 10.000,00", **k}
+
+
+def test_votar_pega_o_valor_da_maioria():
+    r, div = cf._votar([_l(cliente="Ana"), _l(cliente="Beto"), _l(cliente="Ana")], "")
+    assert r["cliente"] == "Ana" and div == ["cliente"]
+
+
+def test_votar_ignora_caixa_e_acento_e_formato_ao_contar():
+    r, div = cf._votar([_l(valor_causa="54669.06"), _l(valor_causa="R$ 54.669,06"), _l(valor_causa="54.669,06")], "")
+    assert r["valor_causa"] == "R$ 54.669,06" and div == []   # tres formatos = um so' valor depois de normalizar
+    r, div = cf._votar([_l(cliente="MUNICIPIO DE BETIM"), _l(cliente="Município de Betim"), _l(cliente="Município de Betim")], "")
+    assert r["cliente"] == "Município de Betim" and div == []
+
+
+def test_votar_empate_prefere_o_preenchido_e_depois_a_primeira_leitura():
+    r, div = cf._votar([_l(redirecionamento="Sim"), _l(redirecionamento="NAO LOCALIZADO")], "")
+    assert r["redirecionamento"] == "Sim" and div == ["redirecionamento"]
+    r, _ = cf._votar([_l(cliente="Ana"), _l(cliente="Beto")], "")
+    assert r["cliente"] == "Ana"
+
+
+def test_votar_um_vazio_contra_dois_preenchidos_nao_ganha_e_o_contrario_tambem_nao():
+    r, _ = cf._votar([_l(procedimento="Rito ordinario"), _l(procedimento="NAO LOCALIZADO"), _l(procedimento="Rito ordinario")], "")
+    assert r["procedimento"] == "Rito ordinario"
+    r, _ = cf._votar([_l(procedimento="NAO LOCALIZADO"), _l(procedimento="NAO LOCALIZADO"), _l(procedimento="Rito ordinario")], "")
+    assert r["procedimento"] == "NAO LOCALIZADO"
+
+
+def test_votar_texto_livre_fica_com_a_primeira_leitura_preenchida_e_nao_conta_divergencia():
+    r, div = cf._votar([_l(pedidos="NAO LOCALIZADO"), _l(pedidos="a) horas extras"), _l(pedidos="b) multa")], "")
+    assert r["pedidos"] == "a) horas extras" and "pedidos" not in div
+
+
+def test_votar_campo_que_so_uma_leitura_trouxe_vale():
+    r, _ = cf._votar([_l(), _l(), _l(advogado="Marco Tulio")], "")
+    assert r["advogado"] == "Marco Tulio"
+
+
+def test_votar_com_uma_unica_leitura_devolve_ela_normalizada_sem_divergencia():
+    r, div = cf._votar([_l(cliente="ANA SOUZA")], "")
+    assert r["cliente"] == "Ana Souza" and div == []
+
+
+def _tres(monkeypatch, *respostas):
+    monkeypatch.setattr(cf, "LEITURAS", 3)
+    return _com_fila(monkeypatch, *respostas)
+
+
+def test_a_pagina_faz_tres_leituras_e_devolve_o_voto_da_maioria(c, monkeypatch):
+    b = _tres(monkeypatch, {"cliente": "Correta Ltda"}, {"cliente": "Errada SA"}, {"cliente": "Correta Ltda"})
+    r = _extrair(c).json()
+    assert len([x for x in b.chamadas if "TABELA" not in x]) == 3
+    assert r["campos"]["cliente"] == "Correta Ltda" and "cliente" in r["divergentes"]
+
+
+def test_uma_leitura_que_falha_nao_derruba_as_outras_duas(c, monkeypatch):
+    b = _tres(monkeypatch, {"cliente": "Correta Ltda"}, {"cliente": "Correta Ltda"})   # a 3a leitura cai na resposta padrao
+    class Quebra(type(b)):
+        n = 0
+        def ask(self, prompt, system=None, **kw):
+            if "TABELA" not in prompt and "LITERALMENTE" not in prompt:
+                Quebra.n += 1
+                if Quebra.n == 3:
+                    raise RuntimeError("API fora do ar")
+            return super().ask(prompt, system, **kw)
+    b.__class__ = Quebra
+    r = _extrair(c)
+    assert r.status_code == 200 and r.json()["campos"]["cliente"] == "Correta Ltda"
+
+
+def test_se_todas_as_leituras_falham_o_erro_e_claro_e_nao_500(c, monkeypatch):
+    monkeypatch.setattr(cf, "LEITURAS", 3)
+    def ask(prompt, system=None, **kw): raise RuntimeError("API fora do ar")
+    monkeypatch.setattr(c.brain, "ask", ask)
+    r = _extrair(c)
+    assert r.status_code == 502 and "leitura" in r.json()["detail"].lower()
+
+
+def test_pagina_marca_campo_em_que_as_leituras_divergiram(c):
+    assert "j.divergentes" in c.get("/").text

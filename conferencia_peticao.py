@@ -10,6 +10,7 @@ O arquivo nao e' guardado: vive so' durante a requisicao.
 from __future__ import annotations
 
 import html
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import json
 import os
@@ -43,6 +44,8 @@ CAMPOS = ("tipo_cadastro", "cnj", "cliente", "contrario", "instancia", "fase", "
           "funcao_rcte", "outros_envolvidos", "advogado", "procedimento", "cidade_comarca", "valor_causa", "objetos",
           "data_distribuicao", "pedidos", "vinculo_trabalhista", "descricao_pedidos", "responsabilidade",
           "data_julgamento", "data_citacao", "redirecionamento", "posicao", "tipo_vinculo", "vinculo")
+LEITURAS = 3   # leituras independentes por peticao; vale o voto da maioria (a IA oscila entre rodadas)
+LIVRES = ("objetos", "pedidos", "descricao_pedidos")   # texto livre: nao da' para votar por igualdade
 RESULTADO = ("tipo_resultado", "resultado", "motivo_resultado", "data_resultado")  # so' se ja houver decisao/acordo
 
 
@@ -184,6 +187,37 @@ def _normalizar(campos: dict, texto: str) -> dict:
     return c
 
 
+class ErroLeitura(Exception):
+    pass
+
+
+def _votar(leituras: list, texto: str):
+    """Junta as leituras: normaliza cada uma e fica com o valor da maioria. -> (campos, campos_em_que_divergiram)"""
+    lidas = []
+    for l in leituras:
+        l = dict(l)
+        if "responsabilidade" in l:
+            l["responsabilidade"] = _responsabilidade(str(l.get("responsabilidade") or ""), texto)
+        lidas.append(_normalizar(l, texto))
+    campos, divergentes = {}, []
+    for k in dict.fromkeys(k for l in lidas for k in l):
+        vals = [l[k] for l in lidas if k in l]
+        if k in LIVRES:
+            campos[k] = next((v for v in vals if v not in VAZIOS), vals[0])
+            continue
+        chave = lambda v: re.sub(r"\W+", " ", _sem_acento(str(v))).strip()
+        votos = {}
+        for v in vals:
+            votos.setdefault(chave(v), []).append(v)
+        # mais votos; empate: o preenchido, depois a ordem de leitura (sorted e' estavel)
+        melhor = sorted(votos.values(), key=lambda g: (-len(g), g[0] in VAZIOS))[0]
+        # na mesma opiniao, a grafia mais comum; empate: a mais acentuada ("Município" e' melhor que "Municipio")
+        campos[k] = max(melhor, key=lambda v: (melhor.count(v), sum(ord(ch) > 127 for ch in str(v))))
+        if len(votos) > 1:
+            divergentes.append(k)
+    return campos, divergentes
+
+
 def _responsabilidade(da_ia: str, texto: str = "") -> str:
     """Uma das 3 opcoes reais do campo 3764 do LegalOne (Direta, Subsidiaria, Solidaria), ou "".
     O que a IA disse vale se apontar exatamente uma; senao, o texto da peticao -- mas so' por solidaria/subsidiaria:
@@ -248,13 +282,28 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
 
     lido = {}
 
+    def _uma():
+        return pa.extrair_campos(lido["texto"], informados, brain)
+
     def _ler():
         lido["texto"] = pa.texto_do_arquivo(corpo, unquote(x_nome_arquivo))
-        campos = pa.extrair_campos(lido["texto"], informados, brain)
+        with ThreadPoolExecutor(LEITURAS) as ex:   # leituras em paralelo: o tempo e' o de uma
+            futuros = [ex.submit(_uma) for _ in range(LEITURAS)]
+        leituras, falha = [], None
+        for f in futuros:
+            try:
+                leituras.append(f.result())
+            except pa.ErroArquivo:
+                raise
+            except Exception as e:   # uma leitura que cai nao derruba as outras
+                falha = e
+        if not leituras:
+            raise ErroLeitura(f"as leituras falharam ({type(falha).__name__}): tente de novo") from falha
+        campos, lido["divergentes"] = _votar(leituras, lido["texto"])
         # a IA as vezes desiste dos pedidos ("NAO LOCALIZADO") mesmo com eles no texto: uma releitura, so' desses campos
         falhos = [k for k in REPETIR_SE_FALHAR if campos.get(k) == "NAO LOCALIZADO"]
         if falhos:
-            segunda = pa.extrair_campos(lido["texto"], informados, brain)
+            segunda = _uma()
             campos.update({k: segunda[k] for k in falhos if segunda.get(k) not in VAZIOS})
         return campos
 
@@ -262,6 +311,8 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
         campos = await run_in_threadpool(_ler)
     except pa.ErroArquivo as e:
         raise HTTPException(422, str(e))
+    except ErroLeitura as e:
+        raise HTTPException(502, str(e))
     extraidos = []
     if not cnj_ok:   # sem CNJ digitado: so' vale o que a peticao traz E fecha o digito verificador (nunca palpite)
         cnj_ok = cnj_formatado(str(campos.get("cnj") or ""))
@@ -288,7 +339,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "divergentes": lido.get("divergentes", []), "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
@@ -359,6 +410,7 @@ $('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('co
   if(k=='advogado'){i.innerHTML='<option value="">— escolha —</option>'+EQUIPE.map(n=>'<option>'+n+'</option>').join('')}
   i.value=v;i.dataset.k=k;if(p)i.className='pend';if(e)i.className='ext';l.append(i);
   if((j.evidencias||{})[k]){const d=document.createElement('small');d.className='evid';d.textContent='trecho da petição: «'+j.evidencias[k]+'»';l.append(d)}
+  if((j.divergentes||[]).includes(k)){l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'as leituras divergiram neste campo: confira'}))}
   if((j.sem_evidencia||[]).includes(k)){i.classList.add('sem');l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'sem trecho no texto que confirme: confira'}))}
   $('campos').append(l)}
  $('conf').hidden=false};
