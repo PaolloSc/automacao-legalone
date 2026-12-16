@@ -7955,6 +7955,32 @@ class LegalOneCadastro:
                 return pares
         return []
 
+    @classmethod
+    def _prefixos_busca_lookup(cls, primeiro: str) -> list:
+        """Buscas do lookup, da mais especifica para a lista inteira (None)."""
+        palavras = primeiro.split()
+        tentativas = []
+        # Nome com NUMERO ('Tribunal Regional do Trabalho da 9ª Região'): a lista
+        # mostra so' 10 opcoes em ordem alfabetica, e as buscas curtas devolvem as
+        # 10 primeiras (10ª..19ª) — a 9ª nem aparece e a 19ª ganhava por semelhanca
+        # 0.99 (recurso gravado no TRT errado, 15/12/2026). O nome completo devolve
+        # exatamente a opcao certa. Sem numero a ordem antiga nao muda.
+        if re.search(r'\d', primeiro):
+            tentativas.append(primeiro)
+        # As palavras que IDENTIFICAM vem primeiro: filtrar por 'Tribunal de
+        # Justica' devolve a familia inteira em ordem alfabetica e a de Sao
+        # Paulo nem aparece nas 10 primeiras (14/08/2026).
+        identidade = [p for p in palavras
+                      if _normalizar_pedido(p) not in cls._PALAVRAS_GENERICAS]
+        if identidade and identidade != palavras[:len(identidade)]:
+            tentativas.append(' '.join(identidade[:3]))
+        if palavras:
+            tentativas.append(' '.join(palavras[:3]))
+            tentativas.append(' '.join(palavras[:2]))
+            tentativas.append(palavras[0][:4])
+        tentativas.append(None)  # ultimo recurso: lista inteira
+        return tentativas
+
     def _abrir_lista_lookup(self, campo, candidatos: list[str]):
         """Abre a lista suspensa do lookup e devolve as opcoes visiveis.
 
@@ -7967,20 +7993,7 @@ class LegalOneCadastro:
         # aparecia em ordem alfabetica e o 'melhor da lista' virava 'Acordo
         # homologado' para qualquer coisa (10/08/2026).
         primeiro = candidatos[0] if candidatos else ''
-        palavras = primeiro.split()
-        tentativas = []
-        # As palavras que IDENTIFICAM vem primeiro: filtrar por 'Tribunal de
-        # Justica' devolve a familia inteira em ordem alfabetica e a de Sao
-        # Paulo nem aparece nas 10 primeiras (14/08/2026).
-        identidade = [p for p in palavras
-                      if _normalizar_pedido(p) not in self._PALAVRAS_GENERICAS]
-        if identidade and identidade != palavras[:len(identidade)]:
-            tentativas.append(' '.join(identidade[:3]))
-        if palavras:
-            tentativas.append(' '.join(palavras[:3]))
-            tentativas.append(' '.join(palavras[:2]))
-            tentativas.append(palavras[0][:4])
-        tentativas.append(None)  # ultimo recurso: lista inteira
+        tentativas = self._prefixos_busca_lookup(primeiro)
         # Campo que existe no DOM mas nao esta' na tela (a de novo recurso nao
         # tem Natureza) fazia cada fill/type esperar os 90s de actionability —
         # 6 minutos por lookup fantasma.
@@ -8037,7 +8050,13 @@ class LegalOneCadastro:
         'TJ da Paraiba' para 'TJ de Sao Paulo', 0.85).
         """
         da_opcao = self._tokens_identidade(texto_opcao)
+        nums_opcao = set(re.findall(r'\d+', texto_opcao or ''))
         for candidato in candidatos:
+            # Numero que nao bate e' outra opcao: 'da 9ª Região' x 'da 19ª Região'
+            # dividem 'Trabalho' e tem semelhanca 0.99 (15/12/2026).
+            nums = set(re.findall(r'\d+', candidato or ''))
+            if nums and nums_opcao and not (nums & nums_opcao):
+                continue
             tokens = self._tokens_identidade(candidato)
             if not tokens or not da_opcao or tokens & da_opcao:
                 return True
