@@ -16,6 +16,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -113,16 +114,38 @@ def _prompt(pedidos: list[dict], cands: dict[str, list[dict]], texto: str) -> st
     return (f"PETICAO (trecho):\n{texto[:MAX_TEXTO]}\n\n" if texto else "") + "\n\n".join(blocos)
 
 
-def analisar(pedidos: list[dict], polo: str, brain, texto: str = "") -> dict | None:
-    """{probabilidade, grau_probabilidade, fontes:[{pedido,id,titulo,posicao,trecho}]} ou None (sem base verificada)."""
+ATIVOS = {"reclamante", "autor", "requerente", "exequente"}
+
+
+class Fonte:
+    """De onde vem os candidatos: busca(pedido)->[{id,titulo,texto}], o prompt, os lados e o nome do orgao."""
+    def __init__(self, orgao, busca, system, lados, lado_cliente, base, consultas=None):
+        self.orgao, self.busca, self.system, self.lados, self.lado_cliente, self.base = orgao, busca, system, lados, lado_cliente, base
+        self.consultas = consultas   # opcional: (pedidos, brain, texto) -> {pedido: palavras-chave}
+
+
+def _fonte_tst() -> Fonte:
+    return Fonte("TST", buscar, SYSTEM, LADOS, lambda polo: polo.lower(), lambda: f"Livro de Jurisprudência do TST, edição de {ATUALIZADO_EM}")
+
+
+def lado_civel(polo: str) -> str:
+    return "autor" if polo.lower() in ATIVOS else "reu"
+
+
+def analisar(pedidos: list[dict], polo: str, brain, texto: str = "", fonte: Fonte | None = None) -> dict | None:
+    """{probabilidade, grau_probabilidade, fontes:[{pedido,id,titulo,posicao,trecho}], orgao, base} ou None (sem base verificada)."""
     _recarregar_se_mudou()
-    cands = {p["pedido"]: buscar(p["pedido"]) for p in pedidos}
+    fonte = fonte or _fonte_tst()
+    consultas = fonte.consultas(pedidos, brain, texto) if fonte.consultas else {}
+    with ThreadPoolExecutor(4) as ex:   # o STJ e' consulta de rede (ate' ~20s a frio): em paralelo
+        cands = dict(zip((p["pedido"] for p in pedidos),
+                         ex.map(lambda p: fonte.busca(consultas.get(p["pedido"]) or p["pedido"]), pedidos)))
     com_cand = [p for p in pedidos if cands[p["pedido"]]]
     if not com_cand:
         return None
     try:
         import peticao_arquivo as pa
-        bruto = brain.ask(_prompt(com_cand, cands, texto), system=SYSTEM, **pa._modelo_sem_thinking(brain))
+        bruto = brain.ask(_prompt(com_cand, cands, texto), system=fonte.system, **pa._modelo_sem_thinking(brain))
         itens = json.loads(bruto[bruto.find("{"):bruto.rfind("}") + 1]).get("pedidos")
         if not isinstance(itens, list):
             raise TypeError("pedidos nao e lista")
@@ -138,12 +161,12 @@ def analisar(pedidos: list[dict], polo: str, brain, texto: str = "") -> dict | N
         ped = por_nome.get(sem_parenteses(it.get("pedido")))
         prec = next((c for c in cands[ped["pedido"]] if c["id"] == it.get("precedente")), None) if ped else None
         trecho = re.sub(r"\s+", " ", str(it.get("trecho") or "")).strip()
-        if (not prec or it.get("favorece") not in LADOS or len(trecho) < MIN_TRECHO
+        if (not prec or it.get("favorece") not in fonte.lados or len(trecho) < MIN_TRECHO
                 or _sem_acento(trecho) not in re.sub(r"\s+", " ", _sem_acento(prec["texto"]))
                 or ped["pedido"] in vistos):
             continue
         vistos.add(ped["pedido"])
-        fontes.append({"pedido": ped["pedido"], "id": prec["id"], "titulo": prec["titulo"], "posicao": "favoravel" if it["favorece"] == polo.lower() else "contraria",
+        fontes.append({"pedido": ped["pedido"], "id": prec["id"], "titulo": prec["titulo"], "posicao": "favoravel" if it["favorece"] == fonte.lado_cliente(polo) else "contraria",
                        "trecho": trecho, "peso": _reais(ped.get("valor")) or 1.0, "com_valor": bool(_reais(ped.get("valor")))})
     if not fontes:
         return None
@@ -155,7 +178,7 @@ def analisar(pedidos: list[dict], polo: str, brain, texto: str = "") -> dict | N
     favor = sum(f["peso"] for f in fontes_v if f["posicao"] == "favoravel")
     contra = sum(f["peso"] for f in fontes_v if f["posicao"] == "contraria")
     maior = max(fontes_v, key=lambda f: f["peso"])
-    resultado = {"grau_probabilidade": "Provável" if maior["posicao"] == "favoravel" else "Remota",
+    resultado = {"orgao": fonte.orgao, "base": fonte.base(), "grau_probabilidade": "Provável" if maior["posicao"] == "favoravel" else "Remota",
                  "fontes": [{k: v for k, v in f.items() if k not in ("peso", "com_valor")} for f in fontes]}
     if favor != contra:
         resultado["probabilidade"] = "Êxito" if favor > contra else "Perda"

@@ -817,11 +817,25 @@ def test_civel_usa_o_catalogo_civel_e_nao_o_trabalhista(c):
     assert "Horas extras e reflexos" not in c.brain.catalogo_prompts[0]
 
 
-def test_civel_nao_mostra_campos_trabalhistas_e_nao_usa_jurisprudencia_do_tst(c):
+def test_civel_nao_mostra_campos_trabalhistas_e_nao_usa_jurisprudencia_do_tst(c, monkeypatch):
+    monkeypatch.setattr(cf.jstj, "KEY", "")   # sem Kangal: nenhum candidato do STJ
     j = _extrair(c, natureza="Cível", polo="Autor").json()
     assert not {"vinculo", "tipo_vinculo", "responsabilidade", "redirecionamento", "funcao_rcte", "vinculo_trabalhista"} & set(j["campos"])
-    assert j["jurisprudencia"] is None and getattr(c.brain, "juris_prompts", []) == []
-    assert "natureza" in j["dicas"]["grau_probabilidade"]   # a dica diz que nao ha base de jurisprudencia para esta natureza
+    assert j["jurisprudencia"] is None and getattr(c.brain, "juris_prompts", []) == []   # nada de TST para o civel
+    assert "STJ" in j["dicas"]["grau_probabilidade"]
+
+
+def test_civel_usa_o_stj_e_mostra_a_fonte(c, monkeypatch):
+    monkeypatch.setattr(cf.jstj, "buscar", lambda pedido, k=8: [{"id": "STJ-SUM-385", "titulo": "Súmula 385/STJ",
+        "texto": "Da anotação irregular em cadastro de proteção ao crédito, não cabe indenização por dano moral, quando preexistente legítima inscrição."}])
+    c.brain.catalogo = json.dumps({"pedidos": [{"nome": "Danos Morais", "valor": "R$ 8.000,00"}]})
+    c.brain.juris = json.dumps({"pedidos": [{"pedido": "Danos Morais", "precedente": "STJ-SUM-385", "favorece": "autor",
+                                             "trecho": "não cabe indenização por dano moral, quando preexistente legítima inscrição"}]})
+    r = _extrair(c, natureza="Cível", polo="Autor").json()
+    assert r["jurisprudencia"]["fontes"][0]["id"] == "STJ-SUM-385" and "STJ" in r["jurisprudencia"]["base"]
+    assert r["campos"]["probabilidade"] == "Êxito" and r["campos"]["grau_probabilidade"] == "Provável"
+    assert "STJ" in r["dicas"]["grau_probabilidade"] and "TST" not in r["dicas"]["grau_probabilidade"]
+
 
 
 def test_confirmar_aceita_civel_e_manda_a_natureza_para_a_fila(c, monkeypatch):
