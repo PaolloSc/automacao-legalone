@@ -102,3 +102,44 @@ def test_cnj_nao_localizado_e_erro_definitivo_e_falha_de_rede_e_transitoria(monk
     monkeypatch.delenv("AZURE_TENANT_ID", raising=False)  # KeyError = falha de ambiente, nao do arquivo
     _, erro, definitivo = fc.FilaCliente._ler_arquivo({"arquivo": ARQ})
     assert erro and definitivo is False
+
+
+class BrainDeepSeek(Brain):
+    """Cerebro com chave DeepSeek: aceita escolher o modelo."""
+    _deepseek_key = "fake"
+
+    def ask(self, prompt, system=None, model=None):
+        self.modelo = model
+        return super().ask(prompt, system=system)
+
+
+def test_deepseek_usa_modelo_sem_thinking(monkeypatch):
+    # deepseek-v4-pro (padrao) gasta os 4096 tokens de saida so' pensando e nao
+    # escreve o JSON: 'a extracao nao devolveu JSON valido' (15/12/2026, ao vivo)
+    monkeypatch.delenv("DEEPSEEK_MODEL_STRUCTURED", raising=False)
+    b = BrainDeepSeek('{"cnj": "0000000-00.2026.5.03.0000"}')
+    pa.extrair_campos("t" * 300, {}, b)
+    assert b.modelo == "deepseek-chat"
+
+
+def test_modelo_sem_thinking_configuravel_por_env(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_MODEL_STRUCTURED", "outro-modelo")
+    b = BrainDeepSeek('{"a": 1}')
+    pa.extrair_campos("t" * 300, {}, b)
+    assert b.modelo == "outro-modelo"
+
+
+def test_sem_chave_deepseek_nao_forca_modelo():
+    # cerebro Anthropic: mandar 'deepseek-chat' para la' quebraria — nao passa model
+    b = Brain('{"a": 1}')       # ask() sem o argumento model: TypeError se passasse
+    assert pa.extrair_campos("t" * 300, {}, b) == {"a": 1}
+
+
+def test_pdf_sem_texto_e_lido_pelo_pypdf_e_recusado():
+    # pypdf precisa estar instalado (faltava no requirements.txt): sem ele isto da' ModuleNotFoundError
+    from pypdf import PdfWriter
+    w, buf = PdfWriter(), io.BytesIO()
+    w.add_blank_page(width=200, height=200)
+    w.write(buf)
+    with pytest.raises(pa.ErroArquivo, match="nao tem texto"):
+        pa.texto_do_arquivo(buf.getvalue(), "escaneado.pdf")

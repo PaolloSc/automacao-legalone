@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -54,13 +55,23 @@ def texto_do_arquivo(conteudo: bytes, nome: str) -> str:
     return texto
 
 
+def _modelo_sem_thinking(brain) -> dict:
+    """DeepSeek: o modelo padrao (v4-pro) roda em 'thinking mode' e gasta os 4096 tokens de
+    saida so' pensando, sem escrever o JSON ('a extracao nao devolveu JSON valido', ao vivo
+    em 15/12/2026). deepseek-chat nao pensa. So' vale com chave DeepSeek: com Anthropic o
+    nome nao existe la'."""
+    if getattr(brain, "_deepseek_key", ""):
+        return {"model": os.getenv("DEEPSEEK_MODEL_STRUCTURED", "deepseek-chat")}
+    return {}
+
+
 def extrair_campos(texto: str, informados: dict, brain) -> dict:
     if len(texto) > MAX_CHARS:
         logger.warning("[ARQUIVO] texto com %d caracteres; cortado em %d", len(texto), MAX_CHARS)
         texto = texto[:MAX_CHARS]
     dica = {k: v for k, v in informados.items() if k in INFORMADOS and v}
     prompt = f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n\nTEXTO DA PECA:\n{texto}"
-    bruto = brain.ask(prompt, system=PROMPT.read_text(encoding="utf-8"))
+    bruto = brain.ask(prompt, system=PROMPT.read_text(encoding="utf-8"), **_modelo_sem_thinking(brain))
     i, j = bruto.find("{"), bruto.rfind("}")
     try:
         campos = json.loads(bruto[i:j + 1])
