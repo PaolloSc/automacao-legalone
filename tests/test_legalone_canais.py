@@ -212,3 +212,24 @@ def test_recurso_incerto_reconcilia_quando_o_recurso_aparece_em_appeals():
                             client=client, atrasos_reconciliacao=(0.0,), sleep=lambda _: None)
     assert r.estado == EstadoCanal.OK and r.id == 7183 and r.reconciliado
     assert r.pasta == "Proc - 0000403/001"
+
+
+DEC = {"cnj": "0000123-95.2026.4.01.9999", "resultado": "Êxito total", "data_julgamento": "17/12/2026"}
+
+
+def test_decisao_nao_gravada_pelo_navegador_vira_erro():
+    """Navegador diz 'salvou' mas o Legal One recusou: processo segue sem resultado."""
+    client = ClientFake(lawsuits=[[{"id": 70}]], detalhe={"id": 70})
+    erro = c.erro_decisao_nao_gravada(client, DEC)
+    assert erro and "NAO gravada" in erro and "distribuicao" in erro
+
+
+def test_decisao_gravada_nao_gera_erro():
+    client = ClientFake(lawsuits=[[{"id": 70}]], detalhe={"id": 70, "result": "TotalSuccess"})
+    assert c.erro_decisao_nao_gravada(client, DEC) is None
+
+
+def test_decisao_sem_como_conferir_nao_inventa_erro():
+    """API fora do ar nao pode reprovar uma decisao que talvez tenha gravado."""
+    client = ClientFake(lawsuits=[{}, {}, {}])
+    assert c.erro_decisao_nao_gravada(client, {**DEC, "cnj": ""}) is None
