@@ -974,12 +974,6 @@ def test_tipo_vazio_a_ia_identifica_e_avisa(c):
     assert j["campos"]["tipo_cadastro"] == "RECURSO" and "tipo_cadastro" in j["extraidos"]
 
 
-def test_decisao_ainda_nao_e_cadastrada(c):
-    c.brain.tipo = '{"tipo": "decisao"}'
-    r = _extrair(c)
-    assert r.status_code == 422 and "decisao" in r.json()["detail"]
-
-
 def test_tipo_invalido_e_recusado(c):
     r = _extrair(c, tipo="sentenca")
     assert r.status_code == 422 and "tipo deve ser" in r.json()["detail"]
@@ -1016,3 +1010,74 @@ def test_confirmar_recurso_vai_para_a_fila_so_com_os_campos_do_recurso(c, monkey
 def test_confirmar_recurso_exige_o_essencial(c, mudar, trecho):
     r = c.post("/confirmar", json=_recurso_confirmado(**mudar))
     assert r.status_code == 422 and trecho in r.json()["detail"]
+
+
+# ---- decisao: so' os campos que o cadastro HTTP grava; tipo/resultado/motivo so' valem se forem opcoes do LegalOne
+DECISAO_JSON = ('{"cnj": "NAO LOCALIZADO", "cliente": "Empresa Ficticia Ltda", "contrario": "Fulano de Tal", '
+                '"tipo_resultado": "sentenca", "resultado": "Exito total", "motivo_resultado": "motivo inventado pelo modelo", '
+                '"data_sentenca": "10/12/2026", "data_resultado": "NAO LOCALIZADO", "valor_acordo_condenacao": "R$ 8.000,00", '
+                '"pedidos": "Horas Extras", "risco": "Alto"}')
+
+
+def test_decisao_extrai_so_os_campos_da_decisao_e_so_opcoes_reais(c):
+    c.brain.resposta = DECISAO_JSON
+    j = _extrair(c, tipo="decisao").json()
+    k = j["campos"]
+    assert k["tipo_cadastro"] == "DECISOES" and k["fase"] == "Decisória"
+    assert k["tipo_resultado"] == "Sentença" and k["resultado"] == "Êxito total"   # grafia do LegalOne, nao a do modelo
+    assert k["motivo_resultado"] == "NAO LOCALIZADO"                                 # motivo fora da lista nao passa
+    assert k["data_resultado"] == "10/12/2026"                                       # sem outra data: a da sentenca
+    assert "pedidos" not in k and "risco" not in k and "probabilidade" not in k
+    assert not c.brain.catalogo_prompts and j["dicas"] == {}
+    assert "Êxito total" in c.brain.visto[1] and "Sentença" in c.brain.visto[1]     # as opcoes reais vao no prompt
+
+
+def test_decisao_sem_cnj_e_recusada(c):
+    c.brain.resposta = DECISAO_JSON
+    r = _extrair(c, tipo="decisao", cnj="")
+    assert r.status_code == 422 and "CNJ" in r.json()["detail"]
+
+
+def test_tipo_da_peca_outra_e_recusado(c):
+    c.brain.tipo = '{"tipo": "outra"}'
+    r = _extrair(c)
+    assert r.status_code == 422 and "nao parece" in r.json()["detail"]
+
+
+def _decisao_confirmada(**mudar):
+    d = {"tipo_cadastro": "DECISOES", "natureza": "Trabalhista", "cnj": CNJ, "cliente": "Empresa Ficticia Ltda",
+         "posicao": "Reclamado", "advogado": "Marcello Silva Nunes Leite", "tipo_resultado": "sentenca", "resultado": "exito total",
+         "motivo_resultado": "Revelia", "data_sentenca": "10/12/2026", "data_resultado": "10/12/2026",
+         "valor_acordo_condenacao": "R$ 8.000,00", "pedidos": "nao deve ir", "risco": "Alto"}
+    return {"campos": {**d, **mudar}}
+
+
+def test_confirmar_decisao_vai_para_a_fila_com_opcoes_canonicas(c, monkeypatch):
+    enviado = {}
+    class _R:
+        status_code = 202
+        def json(self): return {"id": 8, "status": "pendente"}
+    monkeypatch.setattr(cf, "_fila", lambda m, path, json=None: enviado.update(corpo=json) or _R())
+    r = c.post("/confirmar", json=_decisao_confirmada())
+    assert r.status_code == 200, r.text
+    p = enviado["corpo"]
+    assert p["tipo_cadastro"] == "DECISOES" and p["tipo_resultado"] == "Sentença" and p["resultado"] == "Êxito total"
+    assert p["fase"] == "Decisória" and p["valor_acordo_condenacao"] == "R$ 8.000,00"
+    assert "pedidos" not in p and "risco" not in p
+
+
+@pytest.mark.parametrize("mudar,trecho", [({"resultado": "ganhou"}, "resultado"), ({"tipo_resultado": ""}, "tipo_resultado"),
+                                          ({"data_sentenca": "", "data_resultado": ""}, "data_")])
+def test_confirmar_decisao_exige_o_essencial(c, mudar, trecho):
+    r = c.post("/confirmar", json=_decisao_confirmada(**mudar))
+    assert r.status_code == 422 and trecho in r.json()["detail"]
+
+
+def test_confirmar_decisao_com_motivo_fora_da_lista_segue_sem_o_motivo(c, monkeypatch):
+    enviado = {}
+    class _R:
+        status_code = 202
+        def json(self): return {"id": 9, "status": "pendente"}
+    monkeypatch.setattr(cf, "_fila", lambda m, path, json=None: enviado.update(corpo=json) or _R())
+    assert c.post("/confirmar", json=_decisao_confirmada(motivo_resultado="inventado")).status_code == 200
+    assert enviado["corpo"]["motivo_resultado"] == ""
