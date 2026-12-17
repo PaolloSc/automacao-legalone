@@ -1081,3 +1081,10 @@ def test_confirmar_decisao_com_motivo_fora_da_lista_segue_sem_o_motivo(c, monkey
     monkeypatch.setattr(cf, "_fila", lambda m, path, json=None: enviado.update(corpo=json) or _R())
     assert c.post("/confirmar", json=_decisao_confirmada(motivo_resultado="inventado")).status_code == 200
     assert enviado["corpo"]["motivo_resultado"] == ""
+
+
+def test_pagina_oferece_os_tres_tipos_e_so_as_opcoes_reais_da_decisao(c):
+    h = c.get("/", follow_redirects=True).text
+    assert "Decisão (sentença/acórdão)" in h and "Ler a peça" in h
+    assert '"Êxito total"' in h and '"Sentença"' in h   # listas do Legal One no seletor da tela
+    assert "lcontrato" in h                             # contrato de honorarios so' vale na inicial

@@ -627,25 +627,28 @@ button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;b
 .pend{background:#fff6d6}.ext{background:#e3f0ff}.sem{background:#ffe9d6}.evid{display:block;color:#555;font-weight:400;font-size:.8em}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
 <h2>Cadastro de petição inicial, recurso ou decisão</h2>
 <form id=f>
-<label>Petição (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
-<label>Número do processo (CNJ) — vazio = extrair da petição<input id=cnj placeholder="0000000-00.0000.5.00.0000"></label>
+<label>Peça (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
+<label>Número do processo (CNJ) — vazio = extrair da peça<input id=cnj placeholder="0000000-00.0000.5.00.0000"></label>
 <label>Tipo da peça<select id=tipo><option value="">Identificar pela peça (recomendado)<option value=inicial>Petição inicial<option value=recurso>Recurso<option value=decisao>Decisão (sentença/acórdão)</select></label>
 <label>Natureza<select id=natureza><option value="">Identificar pela petição (recomendado)<option>Trabalhista<option>Cível<option>Empresarial</select></label>
 <label>O escritório representa<select id=polo><option value=passivo>Réu / Reclamado (polo passivo)<option value=ativo>Autor / Reclamante (polo ativo)</select></label>
 <label>Advogado responsável<select id=advogado><option value="">— pegar da assinatura da petição —</option>%%ADV%%</select></label>
-<label>Contrato de honorários (vazio = provisório)<input id=contrato></label>
-<button>Ler a petição</button></form>
+<label id=lcontrato>Contrato de honorários (vazio = provisório)<input id=contrato></label>
+<button>Ler a peça</button></form>
 <div id=msg></div><form id=conf hidden><h3>Confira e corrija</h3><div id=campos></div><button>Confirmar</button></form>
 <script>
-const EQUIPE=%%EQUIPE_JSON%%;
-let NAT_LIDA='';const $=i=>document.getElementById(i),msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'erro':''};
-$('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('conf').hidden=true;
+const EQUIPE=%%EQUIPE_JSON%%,OPC=%%OPCOES_JSON%%;
+let NAT_LIDA='';
+const $=i=>document.getElementById(i),msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'erro':''};
+$('tipo').onchange=()=>{$('lcontrato').style.display=['recurso','decisao'].includes($('tipo').value)?'none':''};  /* contrato so' existe na inicial */
+$('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a peça…');$('conf').hidden=true;
  const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,natureza:$('natureza').value,tipo:$('tipo').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
  const r=await fetch('extrair?'+q,{method:'POST',body:a,headers:{'X-Nome-Arquivo':encodeURIComponent(a.name)}}),j=await r.json();
  if(!r.ok)return msg(j.detail,1);msg('Confira: amarelo = não localizado ou a decidir; azul = extraído da petição (CNJ, advogado).');
  $('campos').innerHTML='';for(const[k,v]of Object.entries(j.campos)){const p=j.pendentes.includes(k),e=(j.extraidos||[]).includes(k),l=document.createElement('label');l.textContent=k+(e?' (extraído da petição)':'')+((j.dicas||{})[k]?' — DICA: '+j.dicas[k]:'');
-  const i=document.createElement(k=='advogado'?'select':String(v).length>80?'textarea':'input');
+  const i=document.createElement(k=='advogado'||OPC[k]?'select':String(v).length>80?'textarea':'input');
   if(k=='advogado'){i.innerHTML='<option value="">— escolha —</option>'+EQUIPE.map(n=>'<option>'+n+'</option>').join('')}
+  if(OPC[k]){i.innerHTML='<option value="">— escolha —</option>'+OPC[k].map(n=>'<option>'+n+'</option>').join('')}   /* so' opcoes reais do Legal One */
   i.value=v;i.dataset.k=k;if(k=='natureza'){i.readOnly=true;i.title='Para mudar a natureza, escolha no seletor da primeira tela e envie a petição de novo';NAT_LIDA=v}if(p)i.className='pend';if(e)i.className='ext';l.append(i);
   if((j.evidencias||{})[k]){const d=document.createElement('small');d.className='evid';d.textContent='trecho da petição: «'+j.evidencias[k]+'»';l.append(d)}
   if((j.divergentes||[]).includes(k)){l.append(Object.assign(document.createElement('small'),{className:'evid',textContent:'as leituras divergiram neste campo: confira'}))}
@@ -667,4 +670,6 @@ async function acompanhar(id){for(let n=0;n<120;n++){await new Promise(r=>setTim
 @app.get("/", response_class=HTMLResponse)
 def pagina(_usuario: dict = Depends(lg.exigir_usuario)):
     return (PAGINA.replace("%%ADV%%", "".join(f"<option>{html.escape(n)}</option>" for n in equipe.EQUIPE))
-            .replace("%%EQUIPE_JSON%%", json.dumps(list(equipe.EQUIPE)).replace("<", "\\u003c")))
+            .replace("%%EQUIPE_JSON%%", json.dumps(list(equipe.EQUIPE)).replace("<", "\\u003c"))
+            .replace("%%OPCOES_JSON%%", json.dumps({k: OPCOES_DECISAO[k] for k in ("tipo_resultado", "resultado", "motivo_resultado")},
+                                                    ensure_ascii=False).replace("<", "\\u003c")))
