@@ -42,6 +42,7 @@ class Brain:
     evid_erro = None
     catalogo = '{"pedidos": []}'   # por padrao o modelo nao escolhe nenhum pedido do catalogo
     natureza = '{"natureza": "Cível"}'   # so' e' consultado quando o CNJ nao diz que e' trabalhista
+    tipo = '{"tipo": "inicial"}'   # so' e' consultado quando a tela nao escolhe o tipo
     juris = '{"pedidos": []}'      # por padrao nenhum precedente aplicavel: vale o padrao do escritorio
 
     def __init__(self):
@@ -54,6 +55,8 @@ class Brain:
         if system and "CLASSIFIQUE A NATUREZA" in system:   # detecta Trabalhista/Civel/Empresarial
             self.natureza_prompts = getattr(self, "natureza_prompts", []) + [prompt]
             return self.natureza
+        if system and "CLASSIFIQUE O TIPO DA PECA" in system:   # inicial / recurso / decisao / outra
+            return self.tipo
         if "CANDIDATOS:" in prompt:   # passo de jurisprudencia (jurisprudencia.py)
             self.juris_prompts = getattr(self, "juris_prompts", []) + [prompt]
             return self.juris
@@ -510,7 +513,8 @@ class BrainQueFalhaUmaVez(Brain):
         super().__init__(); self.fila_de_respostas = list(respostas)
 
     def ask(self, prompt, system=None, **kw):
-        if "TABELA DE ASSUNTOS" not in prompt and "LITERALMENTE" not in prompt and "CATALOGO DE PEDIDOS" not in prompt and self.fila_de_respostas:
+        if "TABELA DE ASSUNTOS" not in prompt and "LITERALMENTE" not in prompt and "CATALOGO DE PEDIDOS" not in prompt and self.fila_de_respostas \
+                and not (system and "CLASSIFIQUE" in system):
             self.chamadas.append(prompt); return self.fila_de_respostas.pop(0)
         return super().ask(prompt, system, **kw)
 
@@ -942,3 +946,73 @@ def test_advogado_com_grafias_diferentes_da_mesma_pessoa_nao_diverge(c, monkeypa
     _tres(monkeypatch, {"advogado": "Marcello Leite"}, {"advogado": "Marcello Silva Nunes Leite"}, {"advogado": "Dr. Marcello S. N. Leite"})
     r = _extrair(c, advogado=None).json()
     assert "advogado" not in r["divergentes"]
+
+
+# ---- recurso: mesma tela, outro tipo de peca (campos do RECURSO, sem pedidos/risco/jurisprudencia)
+RECURSO_JSON = ('{"cnj": "NAO LOCALIZADO", "cliente": "Empresa Ficticia Ltda", "contrario": "Fulano de Tal", '
+                '"tipo_classe_recurso": "Recurso Ordinario", "orgao": "TRT3", "uf": "MG", "numero_turma": "2a Turma", '
+                '"objetos_recurso": "reforma da sentenca", "data_distribuicao": "NAO LOCALIZADO", '
+                '"pedidos": "Horas Extras", "risco": "Alto"}')
+
+
+def test_recurso_extrai_so_os_campos_do_recurso(c):
+    c.brain.resposta = RECURSO_JSON
+    j = _extrair(c, tipo="recurso").json()
+    k = j["campos"]
+    assert k["tipo_cadastro"] == "RECURSO" and k["tipo_classe_recurso"] == "Recurso Ordinario" and k["orgao"] == "TRT3"
+    assert k["vinculo"] == CNJ and k["cnj"] == CNJ            # sem outro numero na peca: origem = o proprio CNJ
+    assert "pedidos" not in k and "risco" not in k and "probabilidade" not in k   # isso e' da inicial
+    assert not c.brain.catalogo_prompts and not getattr(c.brain, "juris_prompts", None)
+    assert "RECURSO" in c.brain.visto[1] and j["dicas"] == {}   # prompt proprio do recurso, nao o da inicial
+    assert "tipo_cadastro" not in j["extraidos"]               # o advogado escolheu o tipo na tela
+
+
+def test_tipo_vazio_a_ia_identifica_e_avisa(c):
+    c.brain.tipo = '{"tipo": "recurso"}'
+    c.brain.resposta = RECURSO_JSON
+    j = _extrair(c).json()
+    assert j["campos"]["tipo_cadastro"] == "RECURSO" and "tipo_cadastro" in j["extraidos"]
+
+
+def test_decisao_ainda_nao_e_cadastrada(c):
+    c.brain.tipo = '{"tipo": "decisao"}'
+    r = _extrair(c)
+    assert r.status_code == 422 and "decisao" in r.json()["detail"]
+
+
+def test_tipo_invalido_e_recusado(c):
+    r = _extrair(c, tipo="sentenca")
+    assert r.status_code == 422 and "tipo deve ser" in r.json()["detail"]
+
+
+def test_recurso_sem_cnj_e_recusado(c):
+    c.brain.resposta = RECURSO_JSON
+    r = _extrair(c, tipo="recurso", cnj="")
+    assert r.status_code == 422 and "CNJ" in r.json()["detail"]
+
+
+def _recurso_confirmado(**mudar):
+    c = {"tipo_cadastro": "RECURSO", "natureza": "Trabalhista", "cnj": CNJ, "vinculo": CNJ, "cliente": "Empresa Ficticia Ltda",
+         "posicao": "Reclamado", "advogado": "Marcello Silva Nunes Leite", "tipo_classe_recurso": "Recurso Ordinario",
+         "orgao": "TRT3", "pedidos": "nao deve ir", "risco": "Alto"}
+    return {"campos": {**c, **mudar}}
+
+
+def test_confirmar_recurso_vai_para_a_fila_so_com_os_campos_do_recurso(c, monkeypatch):
+    enviado = {}
+    class _R:
+        status_code = 202
+        def json(self): return {"id": 7, "status": "pendente"}
+    monkeypatch.setattr(cf, "_fila", lambda m, path, json=None: enviado.update(corpo=json) or _R())
+    r = c.post("/confirmar", json=_recurso_confirmado())
+    assert r.status_code == 200, r.text
+    p = enviado["corpo"]
+    assert p["tipo_cadastro"] == "RECURSO" and p["vinculo"] == CNJ and p["tipo_classe_recurso"] == "Recurso Ordinario"
+    assert "pedidos" not in p and "risco" not in p and p["conferido"] is True
+
+
+@pytest.mark.parametrize("mudar,trecho", [({"tipo_classe_recurso": ""}, "tipo_classe_recurso"),
+                                          ({"vinculo": "123"}, "vinculo"), ({"cliente": ""}, "cliente")])
+def test_confirmar_recurso_exige_o_essencial(c, mudar, trecho):
+    r = c.post("/confirmar", json=_recurso_confirmado(**mudar))
+    assert r.status_code == 422 and trecho in r.json()["detail"]
