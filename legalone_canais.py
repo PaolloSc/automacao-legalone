@@ -203,6 +203,17 @@ def conferir_pos_escrita_api(
     return {"conferido": True, "id": proc_id, "pasta": pasta, "avisos": avisos}
 
 
+def erro_decisao_nao_gravada(client, dados: dict) -> str | None:
+    """Mensagem de erro se, apos o navegador 'salvar', o Legal One segue sem resultado/data
+    de decisao (o navegador diz OK mesmo quando o servidor recusou); None se gravou ou nao deu
+    para conferir."""
+    conf = conferir_pos_escrita_api(client, "DECISAO", dados)
+    if any("ainda vazios" in a for a in conf.get("avisos") or []):
+        return ("Decisao NAO gravada no Legal One (resultado/data vazios apos salvar). "
+                "Confira se a data da decisao nao e anterior a distribuicao do processo.")
+    return None
+
+
 def executar_operacao(
     operacao: str,
     dados: dict,

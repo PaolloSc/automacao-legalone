@@ -992,7 +992,7 @@ class AutomacaoLegalOne:
 
             # Cadastra via cadeia de canais (docs/DECISAO_ARQUITETURA_HIBRIDA.md)
             logger.info("\n[INICIO] Cadastrando no LegalOne...")
-            from legalone_canais import EstadoCanal, ResultadoCanal, conferir_pos_escrita_api, executar_operacao
+            from legalone_canais import EstadoCanal, ResultadoCanal, conferir_pos_escrita_api, erro_decisao_nao_gravada, executar_operacao
 
             modo_cadastro = (escolher_cadastro()
                              if tipo_tarefa in ("GENERICO", "CADASTRO_INICIAL") else "browser")
@@ -1105,6 +1105,12 @@ class AutomacaoLegalOne:
 
             def _canal_navegador(d):
                 ok_nav = bool(self.legalone.cadastrar_processo(d))
+                if ok_nav and tipo_tarefa == "DECISAO" and api_client is not None:
+                    # O navegador diz "salvou" mesmo quando o Legal One recusou (ex.: resultado
+                    # antes da distribuicao). Confere pela API se a decisao realmente ficou.
+                    erro_dec = erro_decisao_nao_gravada(api_client, d)
+                    if erro_dec:
+                        return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="navegador", erro=erro_dec)
                 if ok_nav:
                     return ResultadoCanal(estado=EstadoCanal.OK, canal="navegador")
                 return ResultadoCanal(estado=EstadoCanal.FALHOU_ANTES, canal="navegador",
