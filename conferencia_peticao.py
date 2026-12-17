@@ -79,6 +79,52 @@ def _detectar_natureza(texto: str, cnj: str, brain) -> str | None:
     except Exception as e:  # noqa: BLE001 - sem deteccao o advogado escolhe na tela
         logger.warning("[NATUREZA] deteccao indisponivel (%s)", type(e).__name__)
         return None
+TIPO_RECURSO = "RECURSO"
+TIPOS = {"inicial": TIPO, "recurso": TIPO_RECURSO}   # o que a tela aceita em ?tipo= (vazio = a IA identifica)
+SYSTEM_TIPO = ("CLASSIFIQUE O TIPO DA PECA juridica. Devolva SOMENTE JSON: "
+               '{"tipo": "inicial" | "recurso" | "decisao" | "outra"}. '
+               "inicial = peticao inicial que abre o processo (reclamacao trabalhista, acao, embargos de terceiro...). "
+               "recurso = peca que recorre de uma decisao (apelacao, recurso ordinario, agravo, recurso especial/revista, "
+               "embargos de declaracao, contrarrazoes). decisao = sentenca, acordao ou decisao do juiz/tribunal. "
+               "outra = o que nao for nenhuma dessas.")
+# Campos do RECURSO (prompts/extracao_peticao.md, forms_mapping.RECURSO_FIELDS): o robo herda cliente/contrario do processo de origem
+RECURSO_CAMPOS = ("tipo_cadastro", "natureza", "cnj", "vinculo", "cliente", "contrario", "posicao", "advogado", "instancia",
+                  "data_distribuicao", "tipo_classe_recurso", "orgao", "uf", "cidade", "comarca", "numero_turma",
+                  "objetos_recurso", "valor_causa", "classificacao_pedidos_recurso", "observacoes")
+
+
+PROMPT_RECURSO = Path(__file__).with_name("prompts") / "extracao_recurso.md"
+
+
+def _extrair_recurso(texto: str, informados: dict, brain) -> dict:
+    """Uma leitura do recurso: prompt proprio (o da inicial nao pede orgao, classe, turma...). Mesmo contrato de pa.extrair_campos."""
+    polo = informados.get("escritorio_representa")
+    dica = {k: v for k, v in informados.items() if k in ("advogado", "natureza") and v}
+    prompt = (f"INFORMADO PELO ADVOGADO: {json.dumps(dica, ensure_ascii=False)}\n"
+              f"O escritorio representa o {polo}.\n\nTEXTO DA PECA:\n{texto[:pa.MAX_CHARS]}")
+    bruto = brain.ask(prompt, system=PROMPT_RECURSO.read_text(encoding="utf-8"), **pa._modelo_sem_thinking(brain))
+    i, j = bruto.find("{"), bruto.rfind("}")
+    try:
+        campos = json.loads(bruto[i:j + 1])
+    except ValueError:
+        raise pa.ErroArquivo("a extracao do recurso nao devolveu JSON valido")
+    if not isinstance(campos, dict):
+        raise pa.ErroArquivo("a extracao do recurso nao devolveu um objeto")
+    return campos
+
+
+def _detectar_tipo(texto: str, brain) -> str | None:
+    """'inicial' | 'recurso' | 'decisao' | 'outra' pelo modelo; None = nao deu (o advogado escolhe na tela)."""
+    try:
+        bruto = brain.ask(f"PECA (inicio):\n{texto[:6000]}", system=SYSTEM_TIPO, **pa._modelo_sem_thinking(brain))
+        t = str(json.loads(bruto[bruto.find("{"):bruto.rfind("}") + 1]).get("tipo") or "").lower()
+        return t if t in ("inicial", "recurso", "decisao", "outra") else None
+    except ValueError:   # resposta sem JSON: o advogado escolhe na tela
+        return None
+    except Exception as e:  # noqa: BLE001 - modelo fora do ar: o mesmo erro das leituras (502), nao "escolha o tipo"
+        raise ErroLeitura(f"a leitura do tipo da peca falhou ({type(e).__name__}): tente de novo") from e
+
+
 REPETIR_SE_FALHAR = ("descricao_pedidos", "pedidos", "objetos")
 # Sem pesquisa de jurisprudencia o modelo so' chuta: vale o padrao trabalhista do escritorio (docs/COPILOT_AGENTE.md),
 # "Possivel"; Perda se o cliente e' reclamado, Exito se e' reclamante. O advogado ajusta (a dica avisa).
@@ -102,6 +148,8 @@ RESULTADO = ("tipo_resultado", "resultado", "motivo_resultado", "data_resultado"
 
 
 def so_do_inicial(c: dict) -> dict:
+    if c.get("tipo_cadastro") == TIPO_RECURSO:   # recurso: so' os campos do recurso (nada de pedidos, risco, jurisprudencia)
+        return {k: v for k, v in c.items() if k in RECURSO_CAMPOS}
     trab = (c.get("natureza") or "Trabalhista") == "Trabalhista"   # vinculo/responsabilidade/... so' existem na trabalhista
     return {k: v for k, v in c.items() if (k in CAMPOS and (trab or k not in TRABALHISTA)) or (k in RESULTADO and v not in VAZIOS)}
 
@@ -328,11 +376,14 @@ def _risco_pela_tabela(campos: dict, cnj: str, brain, texto: str = "") -> tuple[
 
 @app.post("/extrair")
 async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str = "", contrato: str = "",
-                  natureza: str = "", x_nome_arquivo: str = Header(""), _usuario: dict = Depends(lg.exigir_usuario)):
+                  natureza: str = "", tipo: str = "", x_nome_arquivo: str = Header(""), _usuario: dict = Depends(lg.exigir_usuario)):
     erros = []
     cnj_ok = cnj_formatado(cnj) if cnj.strip() else None   # vazio: a IA tenta extrair da peticao
     if cnj.strip() and not cnj_ok:
         erros.append("o CNJ digitado e' invalido (confira os 20 digitos) ou deixe em branco para extrair da peticao")
+    tp = tipo.strip().lower()   # vazio: a IA identifica o tipo da peca
+    if tp and tp not in TIPOS:
+        erros.append(f"tipo deve ser um de: {', '.join(TIPOS)}")
     nat = _natureza(natureza) if natureza.strip() else None   # vazio: a IA detecta pela peticao
     if natureza.strip() and not nat:
         erros.append(f"natureza deve ser uma de: {', '.join(NATUREZAS)}")
@@ -352,17 +403,24 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if len(corpo) > MAX_ARQUIVO:
         raise HTTPException(413, f"arquivo maior que {MAX_ARQUIVO // 2**20} MB")
     digitados = ({"cnj"} if cnj.strip() else set()) | ({"advogado"} if advogado else set())   # ja' sao dele: sem evidencia
-    informados = {"tipo_cadastro": TIPO, "advogado": advogado or None, "contrato_honorarios": contrato.strip()}
+    informados = {"tipo_cadastro": TIPOS.get(tp, TIPO), "advogado": advogado or None, "contrato_honorarios": contrato.strip()}
 
     brain = _brain()  # uma vez por requisicao
 
     lido = {}
 
     def _uma():
-        return pa.extrair_campos(lido["texto"], informados, brain)
+        ler = _extrair_recurso if lido["tipo"] == "recurso" else pa.extrair_campos
+        return ler(lido["texto"], informados, brain)
 
     def _ler():
         lido["texto"] = pa.texto_do_arquivo(corpo, unquote(x_nome_arquivo))
+        lido["tipo"] = tp or _detectar_tipo(lido["texto"], brain)
+        if lido["tipo"] not in TIPOS:
+            raise pa.ErroArquivo({"decisao": "esta pagina ainda nao cadastra decisao (sentenca/acordao): so' peticao inicial e recurso",
+                                  "outra": "nao parece peticao inicial nem recurso: confira o arquivo"}.get(
+                lido["tipo"], "nao consegui identificar o tipo da peca: escolha 'Peticao inicial' ou 'Recurso' na tela e envie de novo"))
+        informados["tipo_cadastro"] = TIPOS[lido["tipo"]]
         lido["nat"] = nat or _detectar_natureza(lido["texto"], cnj_ok or "", brain)
         if not lido["nat"]:
             raise pa.ErroArquivo("nao consegui identificar a natureza da peticao (trabalhista, civel ou empresarial): "
@@ -383,7 +441,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
             raise ErroLeitura(f"as leituras falharam ({type(falha).__name__}): tente de novo") from falha
         campos, lido["divergentes"] = _votar(leituras, lido["texto"])
         # a IA as vezes desiste dos pedidos ("NAO LOCALIZADO") mesmo com eles no texto: uma releitura, so' desses campos
-        falhos = [k for k in REPETIR_SE_FALHAR if campos.get(k) == "NAO LOCALIZADO"]
+        falhos = [k for k in REPETIR_SE_FALHAR if campos.get(k) == "NAO LOCALIZADO"] if lido["tipo"] == "inicial" else []
         if falhos:
             segunda = _uma()
             campos.update({k: segunda[k] for k in falhos if segunda.get(k) not in VAZIOS})
@@ -397,6 +455,9 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
         raise HTTPException(502, str(e))
     nat, polo = lido["nat"], lido["polo"]
     extraidos = ["natureza"] if not natureza.strip() else []   # azul na tela: a IA decidiu, o advogado confere
+    if not tp:
+        extraidos.append("tipo_cadastro")
+    recurso = lido["tipo"] == "recurso"
     if not cnj_ok:   # sem CNJ digitado: so' vale o que a peticao traz E fecha o digito verificador (nunca palpite)
         cnj_ok = cnj_formatado(str(campos.get("cnj") or ""))
         if cnj_ok:
@@ -410,13 +471,19 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     informados["advogado"] = advogado
     campos.update({k: v for k, v in informados.items() if v is not None}, cnj=cnj_ok or "", posicao=polo)
     campos.pop("escritorio_representa")
-    campos.update(probabilidade=PREVISAO[polo], grau_probabilidade=GRAU_PADRAO, contingencia=CONTINGENCIA[polo])
+    if recurso:
+        if not cnj_ok:
+            raise HTTPException(422, "recurso exige o CNJ: informe o numero do processo (nao achei na peca)")
+        if campos.get("vinculo") in VAZIOS:   # recurso com o mesmo numero do processo de origem (o caso comum); senao o advogado corrige
+            campos["vinculo"] = cnj_ok
+    else:
+        campos.update(probabilidade=PREVISAO[polo], grau_probabilidade=GRAU_PADRAO, contingencia=CONTINGENCIA[polo])
     # a IA oscilava aqui: vale o que ela disse (forcado a uma opcao real do LegalOne); senao, o texto da peticao
-    if nat == "Trabalhista":
+    if nat == "Trabalhista" and not recurso:
         campos["responsabilidade"] = _responsabilidade(str(campos.get("responsabilidade") or ""), lido.get("texto", ""))
     campos = _normalizar(campos, lido.get("texto", ""))   # antes do risco: a UF da comarca escolhe a tabela
     # o Legal One so' aceita pedido do catalogo: o modelo escolhe os nomes e o codigo confere (falhou/nada: fica o extraido)
-    nomes = await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain, nat)
+    nomes = [] if recurso else await run_in_threadpool(pcat.escolher, lido.get("texto", ""), brain, nat)
     if nomes:
         campos["pedidos"] = pcat.como_texto(nomes)
     # trabalhista: Livro do TST; civel/empresarial: STJ (Kangal). Sem candidato verificado, vale o padrao do escritorio
@@ -425,7 +492,10 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if juris:
         campos["grau_probabilidade"] = juris["grau_probabilidade"]
         campos["probabilidade"] = juris.get("probabilidade") or campos["probabilidade"]
-    campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
+    if recurso:   # risco/jurisprudencia sao da inicial; o recurso so' herda do processo de origem
+        justificativa = ""
+    else:
+        campos["risco"], justificativa = await run_in_threadpool(_risco_pela_tabela, campos, cnj_ok, brain, lido.get("texto", ""))
     # de onde veio cada dado: o modelo cita o trecho, o codigo confere (None = passo indisponivel: nada e' marcado)
     valores = {k: campos.get(k) for k in evc.CAMPOS if k not in digitados and campos.get(k) not in VAZIOS}
     achados = await run_in_threadpool(evc.coletar, lido.get("texto", ""), valores, brain)
@@ -433,7 +503,7 @@ async def extrair(request: Request, cnj: str = "", polo: str = "", advogado: str
     if justificativa:
         campos["justificativa_risco"] = justificativa
     campos = so_do_inicial(campos)
-    return {"campos": campos, "divergentes": [k for k in lido.get("divergentes", []) if k not in DECIDIDOS_PELO_CODIGO and k not in digitados], "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": _dicas(campos, juris, nat), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
+    return {"campos": campos, "divergentes": [k for k in lido.get("divergentes", []) if k not in DECIDIDOS_PELO_CODIGO and k not in digitados], "evidencias": evidencias, "sem_evidencia": sem_evidencia, "dicas": {} if recurso else _dicas(campos, juris, nat), "jurisprudencia": _juris_resposta(juris), "extraidos": extraidos, "pendentes": sorted(k for k, v in campos.items() if v in VAZIOS)}
 
 
 @app.post("/confirmar")
@@ -442,9 +512,15 @@ async def confirmar(corpo: dict, usuario: dict = Depends(lg.exigir_usuario)):
     erros = []
     if not cnj_formatado(c.get("cnj", "")):
         erros.append("CNJ invalido")
-    for k in ("cliente", "contrario"):
+    recurso = c.get("tipo_cadastro") == TIPO_RECURSO
+    for k in (("cliente",) if recurso else ("cliente", "contrario")):   # recurso: o robo herda o contrario do processo de origem
         if c.get(k) in VAZIOS or not str(c.get(k)).strip():
             erros.append(f"{k} nao preenchido")
+    if recurso:
+        if not cnj_formatado(str(c.get("vinculo") or "")):
+            erros.append("vinculo: informe o CNJ do processo de origem do recurso")
+        if c.get("tipo_classe_recurso") in VAZIOS or not str(c.get("tipo_classe_recurso")).strip():
+            erros.append("tipo_classe_recurso nao preenchido")
     nat = _natureza(c.get("natureza") or "Trabalhista")
     if not nat:
         erros.append(f"natureza deve ser uma de: {', '.join(NATUREZAS)}")
@@ -456,13 +532,15 @@ async def confirmar(corpo: dict, usuario: dict = Depends(lg.exigir_usuario)):
         if lida and lida != nat:   # pedidos, risco e jurisprudencia foram feitos para a natureza lida: nao se corrige so' o campo
             erros.append(f"a natureza foi alterada de {lida} para {nat} depois da leitura: volte, escolha a natureza no seletor "
                          "da primeira tela e envie a peticao de novo para recalcular pedidos, risco e jurisprudencia")
-    if c.get("tipo_cadastro") != TIPO:
-        erros.append(f"esta pagina so' cadastra {TIPO}")
+    if c.get("tipo_cadastro") not in TIPOS.values():
+        erros.append(f"esta pagina so' cadastra {' ou '.join(TIPOS.values())}")
     if c.get("advogado") not in equipe.EQUIPE:
         erros.append("advogado deve ser alguem da equipe")
     if erros:
         raise HTTPException(422, "; ".join(erros))
     c["cnj"] = cnj_formatado(c["cnj"])
+    if recurso:
+        c["vinculo"] = cnj_formatado(c["vinculo"])
     pedido = {**so_do_inicial(c), "conferido": True, "solicitante": usuario.get("email", "")}
     r = await run_in_threadpool(_fila, "POST", "/v1/pedidos", json=pedido)
     if r.status_code not in (200, 202):
@@ -487,15 +565,16 @@ async def status(pid: int, _usuario: dict = Depends(lg.exigir_usuario)):
 
 
 PAGINA = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Cadastro de petição inicial</title>
+<title>Cadastro de petição inicial ou recurso</title>
 <style>body{font:15px system-ui;max-width:820px;margin:24px auto;padding:0 12px;color:#1a3b34}
 label{display:block;margin:8px 0 2px;font-weight:600}input,select,textarea{width:100%;box-sizing:border-box;padding:6px;border:1px solid #bbb;border-radius:4px;font:inherit}
 button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;border-radius:4px;font:inherit;cursor:pointer}
 .pend{background:#fff6d6}.ext{background:#e3f0ff}.sem{background:#ffe9d6}.evid{display:block;color:#555;font-weight:400;font-size:.8em}#msg{margin-top:12px;white-space:pre-wrap}.erro{color:#a40000}</style>
-<h2>Cadastro de petição inicial</h2>
+<h2>Cadastro de petição inicial ou recurso</h2>
 <form id=f>
 <label>Petição (PDF ou Word)<input type=file id=arquivo accept=".pdf,.docx" required></label>
 <label>Número do processo (CNJ) — vazio = extrair da petição<input id=cnj placeholder="0000000-00.0000.5.00.0000"></label>
+<label>Tipo da peça<select id=tipo><option value="">Identificar pela peça (recomendado)<option value=inicial>Petição inicial<option value=recurso>Recurso</select></label>
 <label>Natureza<select id=natureza><option value="">Identificar pela petição (recomendado)<option>Trabalhista<option>Cível<option>Empresarial</select></label>
 <label>O escritório representa<select id=polo><option value=passivo>Réu / Reclamado (polo passivo)<option value=ativo>Autor / Reclamante (polo ativo)</select></label>
 <label>Advogado responsável<select id=advogado><option value="">— pegar da assinatura da petição —</option>%%ADV%%</select></label>
@@ -506,7 +585,7 @@ button{margin-top:14px;padding:9px 18px;background:#1a3b34;color:#fff;border:0;b
 const EQUIPE=%%EQUIPE_JSON%%;
 let NAT_LIDA='';const $=i=>document.getElementById(i),msg=(t,e)=>{$('msg').textContent=t;$('msg').className=e?'erro':''};
 $('f').onsubmit=async ev=>{ev.preventDefault();msg('Lendo a petição…');$('conf').hidden=true;
- const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,natureza:$('natureza').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
+ const a=$('arquivo').files[0],q=new URLSearchParams({cnj:$('cnj').value,natureza:$('natureza').value,tipo:$('tipo').value,polo:$('polo').value,advogado:$('advogado').value,contrato:$('contrato').value});
  const r=await fetch('extrair?'+q,{method:'POST',body:a,headers:{'X-Nome-Arquivo':encodeURIComponent(a.name)}}),j=await r.json();
  if(!r.ok)return msg(j.detail,1);msg('Confira: amarelo = não localizado ou a decidir; azul = extraído da petição (CNJ, advogado).');
  $('campos').innerHTML='';for(const[k,v]of Object.entries(j.campos)){const p=j.pendentes.includes(k),e=(j.extraidos||[]).includes(k),l=document.createElement('label');l.textContent=k+(e?' (extraído da petição)':'')+((j.dicas||{})[k]?' — DICA: '+j.dicas[k]:'');
